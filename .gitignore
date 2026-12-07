@@ -1,0 +1,23 @@
+# 依赖
+node_modules/
+
+# 构建产物（release/ 里的才提交）
+dist/
+build/
+!build/dist/*.eext
+
+# 编辑器/系统
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+tmp/
+temp/
+
+# SDK 自动生成的清单（每次构建会变）
+.sdk-manifest.json
