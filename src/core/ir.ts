@@ -140,6 +140,30 @@ export interface IRSolveResult {
  *
  * 这个策略是启发式的，用户可以通过 sourcePads/sinkPads 显式指定。
  */
+/**
+ * 自动选源/汇
+ *
+ * ## 为什么不能只按几何距离选
+ *
+ * 早期策略是「源 = 离板中心最远，汇 = 离源最远」。实测在 SMARTBAND-C6 上
+ * 选出了 `J3.1`（心率接口）→ `R8.2`（上拉电阻），这两个根本不是电源路径，
+ * 导致报「源与汇不连通，割裂成 7 个铜块」—— 这不是板子的问题，是选点错了。
+ *
+ * ## 现在的策略（按优先级）
+ *
+ * **源（电流注入点）**：
+ *   1. 连接器上的电源脚（USB / 电池座）—— 电流从外部进来
+ *   2. LDO / DCDC 的输出脚 —— 内部电源产生点
+ *   3. 焊盘面积最大的（通常是电源主干）
+ *   4. 兜底：离板中心最远
+ *
+ * **汇（负载/接地参考）**：
+ *   1. 离源最远的**IC 焊盘**（U* 位号）—— 最远端负载
+ *   2. 离源最远的非无源元件焊盘
+ *   3. 兜底：离源最远
+ *
+ * 这样选出来的才是真实的电源路径，而不是随便两个焊盘。
+ */
 function autoPickEndpoints(
 	snapshot: BoardSnapshot,
 	net: string,
@@ -154,42 +178,119 @@ function autoPickEndpoints(
 		return { sources: [], sinks: [], warnings: [`网络 ${net} 的焊盘少于 2 个`] };
 	}
 
-	// 用户指定
+	// 用户指定优先
 	if (sourcePads && sourcePads.length > 0 && sinkPads && sinkPads.length > 0) {
 		return { sources: sourcePads, sinks: sinkPads, warnings };
 	}
 
-	// 自动选
-	const cx = (snapshot.outline.bbox.minX + snapshot.outline.bbox.maxX) / 2;
-	const cy = (snapshot.outline.bbox.minY + snapshot.outline.bbox.maxY) / 2;
-
 	const padKey = (p: any) =>
 		p.componentDesignator ? `${p.componentDesignator}.${p.padNumber}` : p.id;
 
-	// 源：离中心最远的焊盘（假设电源在边缘）
-	let srcPad = pads[0];
-	let maxDist = 0;
-	for (const p of pads) {
-		const d = Math.hypot(p.x - cx, p.y - cy);
-		if (d > maxDist) {
-			maxDist = d;
-			srcPad = p;
+	const des = (p: any) => String(p.componentDesignator ?? '').toUpperCase();
+
+	// ---- 位号分类 ----
+	/** 连接器（电流入口）*/
+	const isConnector = (d: string) => /^(J|USB|CN|CON|DC|BAT|P)\d/.test(d);
+	/** 电源芯片（LDO / DCDC）*/
+	const isPowerIC = (d: string) => /^U\d/.test(d);
+	/** IC（负载）*/
+	const isIC = (d: string) => /^(U|M|D)\d/.test(d);
+	/** 无源元件（不可能是源/汇端点）*/
+	const isPassive = (d: string) => /^(R|C|L|FB|Y|X)\d/.test(d);
+
+	// ---- 选源 ----
+	let srcPad: any = null;
+	let srcReason = '';
+
+	// 优先级 1：连接器
+	const connectorPads = pads.filter((p) => isConnector(des(p)));
+	if (connectorPads.length > 0) {
+		// 多个连接器脚时选面积最大的（电源脚通常更宽）
+		srcPad = connectorPads.reduce((a, b) =>
+			a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
+		);
+		srcReason = '连接器电源脚';
+	}
+
+	// 优先级 2：电源 IC
+	if (!srcPad) {
+		const powerPads = pads.filter((p) => isPowerIC(des(p)));
+		if (powerPads.length > 0) {
+			srcPad = powerPads.reduce((a, b) =>
+				a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
+			);
+			srcReason = '电源芯片脚';
 		}
 	}
 
-	// 汇：离源最远的焊盘
-	let sinkPad = pads[0];
-	let maxDist2 = 0;
-	for (const p of pads) {
-		const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
-		if (d > maxDist2) {
-			maxDist2 = d;
-			sinkPad = p;
+	// 优先级 3：面积最大的焊盘
+	if (!srcPad) {
+		srcPad = pads.reduce((a, b) =>
+			a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
+		);
+		srcReason = '面积最大的焊盘';
+	}
+
+	// ---- 选汇 ----
+	let sinkPad: any = null;
+	let sinkReason = '';
+
+	// 排除源自己
+	const candidates = pads.filter((p) => p !== srcPad);
+
+	// 优先级 1：离源最远的 IC
+	const icCandidates = candidates.filter((p) => isIC(des(p)) && !isPassive(des(p)));
+	if (icCandidates.length > 0) {
+		let maxD = -1;
+		for (const p of icCandidates) {
+			const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
+			if (d > maxD) {
+				maxD = d;
+				sinkPad = p;
+			}
+		}
+		sinkReason = '离源最远的 IC';
+	}
+
+	// 优先级 2：离源最远的非无源元件
+	if (!sinkPad) {
+		const activeCandidates = candidates.filter((p) => !isPassive(des(p)));
+		if (activeCandidates.length > 0) {
+			let maxD = -1;
+			for (const p of activeCandidates) {
+				const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
+				if (d > maxD) {
+					maxD = d;
+					sinkPad = p;
+				}
+			}
+			sinkReason = '离源最远的非无源元件';
 		}
 	}
+
+	// 优先级 3：离源最远（兜底）
+	if (!sinkPad && candidates.length > 0) {
+		let maxD = -1;
+		for (const p of candidates) {
+			const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
+			if (d > maxD) {
+				maxD = d;
+				sinkPad = p;
+			}
+		}
+		sinkReason = '离源最远（兜底）';
+	}
+
+	if (!sinkPad) {
+		return { sources: [], sinks: [], warnings: [`网络 ${net} 只有一个焊盘，无法分析`] };
+	}
+
+	const dist = Math.hypot(sinkPad.x - srcPad.x, sinkPad.y - srcPad.y);
 
 	warnings.push(
-		`自动选源/汇：源=${padKey(srcPad)} 汇=${padKey(sinkPad)}（可用参数显式指定）`,
+		`自动选源/汇：源=${padKey(srcPad)}（${srcReason}）` +
+			`→ 汇=${padKey(sinkPad)}（${sinkReason}），距离 ${dist.toFixed(0)}mil。` +
+			`如需精确控制，可用 --source / --sink 显式指定。`,
 	);
 
 	return {

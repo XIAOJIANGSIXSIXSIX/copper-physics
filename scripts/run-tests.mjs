@@ -35,6 +35,7 @@ const suites = [
 	{ name: 'geometry', desc: '几何解析（坐标系 / 圆弧）' },
 	{ name: 'geometry-real', desc: '几何解析真实数据（防死循环）' },
 	{ name: 'polygon-holes', desc: '铺铜孔洞嵌套判定' },
+	{ name: 'pour-coords', desc: '铺铜坐标系（0.1mil ×10 + 不翻Y）' },
 	{ name: 'ir', desc: 'IR Drop 端到端流水线' },
 	{ name: 'heatmap', desc: '热力图数据层（base64 / 归一化）' },
 	{ name: 'current', desc: '电流密度场 + IPC-2152 温升' },

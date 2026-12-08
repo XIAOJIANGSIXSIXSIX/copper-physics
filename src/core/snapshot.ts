@@ -549,14 +549,22 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 
 				if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
 
-				// 尺寸：优先宽高，没有就用 bbox 或圆形的直径
-				let w = Number(pin.getState_Width?.());
-				let h = Number(pin.getState_Height?.());
-				if (!Number.isFinite(w) || w <= 0) {
-					const d = Number(pin.getState_Diameter?.());
-					w = Number.isFinite(d) && d > 0 ? d : 20;
-				}
-				if (!Number.isFinite(h) || h <= 0) h = w;
+				// ---- 焊盘尺寸 ----
+				//
+				// ⚠️ IPCB_PrimitiveComponentPad **没有 getState_Width / getState_Height**。
+				//    实测运行时方法列表里只有：
+				//      getState_Pad / getState_PadType / getState_Hole / getState_SpecialPad ...
+				//
+				//    尺寸在 getState_Pad() 返回的**元组**里：
+				//      ["RECT", width, height, round]     矩形
+				//      ["ELLIPSE", rx, ry]                椭圆
+				//      ["OBLONG", w, h]                   长圆
+				//      ["REGULAR_POLYGON", sides, r, rot] 正多边形
+				//
+				//    早期代码用 getState_Width() 拿到 undefined，
+				//    所有焊盘尺寸都退化成默认 20mil —— 去耦距离检查虽然只用中心点
+				//    不受影响，但电流密度/栅格化的接触面积会算错。
+				const { w: padW, h: padH } = readPadSize(pin);
 
 				out.push({
 					id,
@@ -564,8 +572,8 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 					layerId: Number(pin.getState_Layer?.() ?? 1),
 					x,
 					y,
-					widthMil: w,
-					heightMil: h,
+					widthMil: padW,
+					heightMil: padH,
 					rotation: Number(pin.getState_Rotation?.() ?? 0),
 					componentDesignator: des,
 					padNumber: String(pin.getState_PadNumber?.() ?? ''),
@@ -809,6 +817,137 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 }
 
 /**
+ * 从焊盘图元读尺寸
+ *
+ * ## 为什么需要这个函数
+ *
+ * `IPCB_PrimitiveComponentPad` **没有 getState_Width / getState_Height**。
+ * 实测运行时方法列表（`getAllPins()` 返回的对象）：
+ *
+ *   getState_Pad / getState_PadType / getState_Hole / getState_SpecialPad
+ *   getState_SolderMaskAndPasteMaskExpansion / getState_HeatWelding ...
+ *
+ * 尺寸在 `getState_Pad()` 返回的**元组**里，格式随 padType 而变：
+ *
+ *   ["RECT", width, height, round]        矩形（第 4 个是圆角半径）
+ *   ["ELLIPSE", radiusX, radiusY]         椭圆
+ *   ["OBLONG", width, height]             长圆
+ *   ["REGULAR_POLYGON", sides, radius, rot] 正多边形
+ *   ["POLYLINE_COMPLEX_POLYGON", source]  多边形（从 source 算包围盒）
+ *
+ * 实测样本：`["RECT", 31.5, 35.4, 0]` —— 0603 封装的焊盘
+ */
+function readPadSize(pin: any): { w: number; h: number } {
+	const DEFAULT = 20; // 兜底值（mil）
+
+	try {
+		const pad = pin.getState_Pad?.();
+		if (!Array.isArray(pad) || pad.length < 2) {
+			return { w: DEFAULT, h: DEFAULT };
+		}
+
+		const shape = String(pad[0] ?? '');
+
+		if (shape === 'RECT' || shape === 'OBLONG') {
+			// ["RECT", w, h, round] / ["OBLONG", w, h]
+			const w = Number(pad[1]);
+			const h = Number(pad[2]);
+			return {
+				w: Number.isFinite(w) && w > 0 ? w : DEFAULT,
+				h: Number.isFinite(h) && h > 0 ? h : Number.isFinite(w) && w > 0 ? w : DEFAULT,
+			};
+		}
+
+		if (shape === 'ELLIPSE') {
+			// ["ELLIPSE", rx, ry] —— 半径，要乘 2 变成直径
+			const rx = Number(pad[1]);
+			const ry = Number(pad[2]);
+			const w = Number.isFinite(rx) && rx > 0 ? rx * 2 : DEFAULT;
+			const h = Number.isFinite(ry) && ry > 0 ? ry * 2 : w;
+			return { w, h };
+		}
+
+		if (shape === 'REGULAR_POLYGON') {
+			// ["REGULAR_POLYGON", sides, radius, rot]
+			const r = Number(pad[2]);
+			const d = Number.isFinite(r) && r > 0 ? r * 2 : DEFAULT;
+			return { w: d, h: d };
+		}
+
+		if (shape === 'POLYLINE_COMPLEX_POLYGON') {
+			// 多边形：从 source 算包围盒
+			const pts = parsePolygonSource(pad[1] as any, true);
+			if (pts.length >= 3) {
+				let minX = Infinity;
+				let minY = Infinity;
+				let maxX = -Infinity;
+				let maxY = -Infinity;
+				for (const [x, y] of pts) {
+					if (x < minX) minX = x;
+					if (y < minY) minY = y;
+					if (x > maxX) maxX = x;
+					if (y > maxY) maxY = y;
+				}
+				const w = maxX - minX;
+				const h = maxY - minY;
+				if (w > 0 && h > 0) return { w, h };
+			}
+			return { w: DEFAULT, h: DEFAULT };
+		}
+
+		// 未知形状：尝试把第 2、3 个元素当宽高
+		const w = Number(pad[1]);
+		const h = Number(pad[2]);
+		if (Number.isFinite(w) && w > 0) {
+			return { w, h: Number.isFinite(h) && h > 0 ? h : w };
+		}
+	} catch {
+		/* 忽略 */
+	}
+
+	return { w: DEFAULT, h: DEFAULT };
+}
+
+/**
+ * 从焊盘图元读孔径
+ *
+ * `getState_Hole()` 返回孔定义或 null：
+ *   { diameter: number } 或 { width, height } 或 null
+ */
+function readPadHole(pin: any): { diameterMil: number; isPlated: boolean } | null {
+	try {
+		const hole = pin.getState_Hole?.();
+		if (!hole) return null;
+
+		// 形态 1：{ diameter }
+		if (typeof hole === 'object') {
+			const d = Number(hole.diameter ?? hole.holeDiameter ?? 0);
+			if (Number.isFinite(d) && d > 0) {
+				const meta = pin.getState_Metallization?.();
+				// Metallization: 0 = 非金属化, 1 = 金属化（猜测，保守按金属化）
+				const plated = meta === undefined || meta === null ? true : Number(meta) !== 0;
+				return { diameterMil: d, isPlated: plated };
+			}
+			// 形态 2：{ width, height } —— 槽孔
+			const w = Number(hole.width ?? 0);
+			const h = Number(hole.height ?? 0);
+			if (w > 0 || h > 0) {
+				return { diameterMil: Math.min(w || h, h || w), isPlated: true };
+			}
+		}
+
+		// 形态 3：直接是数字
+		const d = Number(hole);
+		if (Number.isFinite(d) && d > 0) {
+			return { diameterMil: d, isPlated: true };
+		}
+	} catch {
+		/* 忽略 */
+	}
+	return null;
+}
+
+/**
  * 从 fill 对象里提取所有多边形环
  *
  * ⚠️ 官方 IPCB_PrimitivePouredPourFill 的几何字段是 `path`：
@@ -820,14 +959,29 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
  *      }
  *    用错字段会导致铺铜几何恒为空 → hasFill 恒 false → L2 仿真失效。
  *
+ * ★★ 关键：铺铜坐标的单位是 **0.1mil**，必须 × 10 才是 mil。
+ *
+ *   实测（SMARTBAND-C6 PCB3，板子 1969×1969mil）：
+ *     走线坐标范围  (106.5, 106.9) – (1680, 1678.3)   ← 单位 mil
+ *     焊盘坐标范围  (106.5, 132.8) – (1680, 1678.3)   ← 单位 mil
+ *     铺铜坐标范围  (-4.8, -4.8) – (184.8, 184.8)     ← 单位 0.1mil！
+ *
+ *   证据：某个 fill 的第 2 个环首点是 (10.6497, 107.008)，
+ *        而走线 minX = 106.5 —— `10.6497 × 10 = 106.497`，完全吻合。
+ *
+ *   全部 249 个环 × 10 后：尺寸 1896×1896，板框 1969×1969，
+ *   铺铜略小于板框（边缘留间距）—— 这正是应有的样子。
+ *
+ *   官方格式文档在 TRuleContext 里提到过这套「内部单位」：
+ *     「1 单位 = 10 mil = 0.01 inch = 0.254 mm」
+ *
+ *   不换算的后果：铺铜 bbox 中心在 (90,90)，焊盘在 (106,132)~(1680,1678)，
+ *   两者完全不重叠 → IR Drop 报「源与汇不连通，割裂成 7 个铜块」。
+ *
  * ★ 返回【所有环】，不是只取第一个。
+ *   实测 3V3 铺铜有 34 个环（1 外轮廓 + 33 孔洞/小岛）。
  *
- *   实测 SMARTBAND-C6 的 3V3 铺铜有 48 个环：1 个外轮廓 + 47 个孔洞/小岛。
- *   只取 rings[0] 会导致：
- *     - 孔洞被当实心铜 → 电阻偏小
- *     - 其他铜岛丢失 → 铜面积低估
- *
- *   调用方（readPours）用 organizeRings 判断嵌套关系。
+ * @returns 环列表，坐标已换算成 mil
  */
 function extractPolygonRings(f: any): number[][][] {
 	const out: number[][][] = [];
@@ -850,11 +1004,30 @@ function extractPolygonRings(f: any): number[][][] {
 	}
 
 	// 逐个环解析（用 geometry.ts 的解析器，支持 L/ARC/CARC/R/CIRCLE）
-	// 注意：铺铜 source 用的是 SVG 坐标系，需要翻 Y
+	//
+	// ⚠️ 两个与常规不同的地方（都实测确认）：
+	//
+	//   1. **不要翻 Y**。parsePolygonSource(src, flipY) 的第二个参数传 false。
+	//      实测：翻 Y 后铺铜 Y 范围变成 -1848~48，而焊盘是 133~1678；
+	//            不翻 Y 后变成 -48~1848，与焊盘吻合。
+	//      （这与「TPCB_PolygonSourceArray 是 SVG 坐标要翻」的规则不同 ——
+	//       铺铜的 complexPolygon 用的是编辑器内部坐标，已经是 Y 向上。）
+	//
+	//   2. **坐标单位是 0.1mil**，解析后统一 ×10。
+	const POUR_UNIT_TO_MIL = 10;
+
 	for (const ring of rings) {
 		if (!Array.isArray(ring) || ring.length === 0) continue;
-		const parsed = parsePolygonSource(ring as any, true);
-		if (parsed.length >= 3) out.push(parsed);
+		const parsed = parsePolygonSource(ring as any, false);
+		if (parsed.length < 3) continue;
+
+		// ×10 换算成 mil
+		for (const pt of parsed) {
+			pt[0] *= POUR_UNIT_TO_MIL;
+			pt[1] *= POUR_UNIT_TO_MIL;
+		}
+
+		out.push(parsed);
 	}
 
 	return out;

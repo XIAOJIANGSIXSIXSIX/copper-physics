@@ -125,30 +125,51 @@ function isCurrentKey(key: string): boolean {
 /**
  * 判断属性键的电流类型
  *
- * ⚠️ 这里有个容易搞错的地方：**`Output Current` 不是耗电量，是供电能力。**
+ * ⚠️ 这里有三个容易搞错的地方，都是实测踩出来的：
  *
- *   LDO 的 `Output Current: 500mA` 意思是"这颗 LDO 最多能输出 500mA"，
- *   不是"它自己吃 500mA"。把它当负载电流加进去，会把预算算成两倍。
+ * 1. **`Output Current` 不是耗电量，是供电能力。**
+ *    LDO 的 `Output Current: 500mA` 意思是"这颗 LDO 最多能输出 500mA"。
+ *    当负载加进去会把预算算成两倍。
  *
- *   实测：SMARTBAND-C6 的 U2（LDO 3.3V 500mA）+ U1（ESP32 354mA）
- *   + M1（马达 80mA）会被算成 934mA，而真实负载只有约 434mA。
+ * 2. **`Non-Repetitive Peak Forward Surge Current` 不是耗电量。**
+ *    这是二极管**能承受的浪涌电流**（如 SS14 的 600mA）。
+ *    当耗电算会让一颗二极管"吃" 600mA —— 严重高估。
  *
- *   同理 `Current Rating` 对连接器/马达是"额定值"，
- *   对马达是真实耗电，对连接器是承载能力 —— 需要按器件类型区分。
+ * 3. **`Current Rating-Power` 对连接器是承载能力。**
+ *    USB-C 的 `Current Rating-Power: 3A` 是它能过 3A，不是它耗 3A。
+ *    但对马达 `Current Rating: 80mA` 是真实耗电 —— 需要按器件类型区分。
  */
-function classifyCurrentKey(key: string): CurrentSource['kind'] {
+function classifyCurrentKey(key: string, componentDesignator?: string): CurrentSource['kind'] {
 	const k = key.toLowerCase().replace(/\s+/g, ' ').trim();
 
 	if (k.includes('standby') || k.includes('sleep') || k.includes('quiescent') || k === 'iq') {
 		return 'standby';
 	}
+
 	// 供电能力（不是耗电）—— 单独分类，默认不计入预算
 	if (k.includes('output current') || k.includes('output  current')) {
 		return 'capability';
 	}
+
+	// ★ 浪涌/峰值承受能力（不是耗电）
+	if (
+		k.includes('surge') ||
+		k.includes('peak') ||
+		k.includes('non-repetitive') ||
+		k.includes('nonrepetitive')
+	) {
+		return 'capability';
+	}
+
+	// ★ 连接器的承载能力（不是耗电）
+	//   J*/USB*/P* 这些位号是连接器，它们的 Current Rating 是承载能力
 	if (k.includes('rating') || k.includes('rated') || k.includes('max')) {
+		const des = String(componentDesignator ?? '').toUpperCase();
+		const isConnector = /^(J|USB|P|CN|CON|X)\d/.test(des) || /^(J|USB|P|CN|CON|X)$/.test(des);
+		if (isConnector) return 'capability';
 		return 'rating';
 	}
+
 	if (
 		k.includes('receive') ||
 		k.includes('send') ||
@@ -157,6 +178,18 @@ function classifyCurrentKey(key: string): CurrentSource['kind'] {
 	) {
 		return 'operating';
 	}
+
+	// 二极管的整流/正向电流 —— 承受能力，不是耗电
+	if (k.includes('rectified') || k.includes('forward')) {
+		return 'capability';
+	}
+
+	// ★ 漏电流（Reverse Leakage）—— 是漏电指标，不是工作耗电
+	//   SS14 的 2uA@25V 是反向漏电，正常工作时几乎不耗电
+	if (k.includes('leakage')) {
+		return 'capability';
+	}
+
 	return 'unknown';
 }
 
@@ -188,7 +221,7 @@ export function extractComponentCurrents(comp: ComponentInfo): CurrentSource[] {
 			propertyKey: key,
 			rawValue: raw,
 			currentMA: ma,
-			kind: classifyCurrentKey(key),
+			kind: classifyCurrentKey(key, comp.designator),
 			confidence: 'high',
 		});
 	}
