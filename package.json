@@ -3,6 +3,7 @@
 	"type": "module",
 	"version": "1.6.0",
 	"description": "Copper Physics — 在编辑器内分析 PCB 铜箔的电学行为",
+	"license": "MIT",
 	"keywords": [
 		"easyeda",
 		"extension",
@@ -10,7 +11,12 @@
 		"power-integrity",
 		"ir-drop"
 	],
-	"license": "MIT",
+	"bin": {
+		"copper-physics": "build/cli.mjs"
+	},
+	"engines": {
+		"node": ">=20.17.0"
+	},
 	"scripts": {
 		"compile": "rimraf ./dist/ && ts-node ./config/esbuild.prod.ts",
 		"lint": "eslint",
@@ -27,9 +33,6 @@
 		"build:diag": "esbuild src/cli/diagnose.ts --bundle --platform=browser --format=iife --global-name=CPDiag --outfile=build/diag.js --log-level=error",
 		"build:verify": "esbuild src/cli/verify-stages.ts --bundle --platform=browser --format=iife --global-name=CPV --outfile=build/verify-stages.js --log-level=error"
 	},
-	"engines": {
-		"node": ">=20.17.0"
-	},
 	"devDependencies": {
 		"@antfu/eslint-config": "^5.4.1",
 		"@jlceda/pro-api-types": "^0.4.29",
@@ -45,8 +48,5 @@
 		"ts-node": "^10.9.2",
 		"typescript": "^5.7.3",
 		"ws": "^8.18.0"
-	},
-	"bin": {
-		"copper-physics": "build/cli.mjs"
 	}
 }

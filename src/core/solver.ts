@@ -51,7 +51,8 @@ export class LaplacianBuilder {
 	 * @param resistance 电阻（Ω），内部转成电导
 	 */
 	addResistor(i: number, j: number, resistance: number): void {
-		if (i === j || !Number.isFinite(resistance) || resistance <= 0) return;
+		if (i === j || !Number.isFinite(resistance) || resistance <= 0)
+			return;
 		const g = 1 / resistance;
 		this.edges.push([i, j, g]);
 	}
@@ -112,7 +113,8 @@ export function spmv(A: CSRMatrix, x: Float64Array, out?: Float64Array): Float64
 		const end = A.rowPtr[i + 1];
 		for (let k = start; k < end; k++) {
 			const j = A.colIdx[k];
-			if (j >= 0) sum += A.values[k] * x[j];
+			if (j >= 0)
+				sum += A.values[k] * x[j];
 		}
 		y[i] = sum;
 	}
@@ -182,7 +184,8 @@ export async function solvePCG(
 		const start = A.rowPtr[i];
 		const end = A.rowPtr[i + 1];
 		for (let k = start; k < end; k++) {
-			if (A.colIdx[k] === i) diag += A.values[k];
+			if (A.colIdx[k] === i)
+				diag += A.values[k];
 		}
 		invDiag[i] = diag !== 0 ? 1 / diag : 1;
 	}
@@ -200,7 +203,8 @@ export async function solvePCG(
 	while (iter < maxIter && residual > tol) {
 		spmv(A, p, Ap);
 		const pAp = dot(p, Ap, n);
-		if (pAp === 0) break;
+		if (pAp === 0)
+			break;
 
 		const alpha = rz / pAp;
 		for (let i = 0; i < n; i++) {
@@ -318,7 +322,8 @@ export function applyDirichlet(
 
 	// 第二步：其他行里，消去指向固定节点的列，把贡献移到右端项
 	for (let i = 0; i < n; i++) {
-		if (fixed.has(i)) continue;
+		if (fixed.has(i))
+			continue;
 		const start = rowPtr[i];
 		const end = rowPtr[i + 1];
 		for (let k = start; k < end; k++) {

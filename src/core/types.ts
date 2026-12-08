@@ -96,8 +96,24 @@ export interface PadInfo {
 	componentDesignator?: string;
 	/** 焊盘编号 */
 	padNumber: string;
-	/** 是否通孔焊盘（贯穿所有层） */
+	/**
+	 * 是否通孔焊盘（贯穿所有层）
+	 *
+	 * 判据有两个（任一成立即为通孔）：
+	 *   1. layerId === 12（多层）
+	 *   2. getState_Hole() 有值（有钻孔）
+	 *
+	 * 只用第 1 条会漏判 —— 实测有些封装 layerId 是 12 但没钻孔，
+	 * 也有带钻孔但 layerId 不是 12 的。
+	 */
 	isThroughHole: boolean;
+	/**
+	 * 钻孔直径（mil）
+	 *
+	 * 只有通孔焊盘才有。用于过孔电阻计算（孔壁镀层模型）。
+	 * 贴片焊盘为 undefined。
+	 */
+	holeDiameterMil?: number;
 }
 
 /** 铺铜（边框 + 实际填充几何） */
@@ -174,7 +190,8 @@ export function traceResistancePerMeter(widthMil: number, thicknessMil: number, 
 	const w = mil2m(widthMil);
 	const t = mil2m(thicknessMil);
 	const rho = COPPER_RESISTIVITY * (1 + COPPER_TEMP_COEFF * (tempC - 20));
-	if (w <= 0 || t <= 0) return Number.POSITIVE_INFINITY;
+	if (w <= 0 || t <= 0)
+		return Number.POSITIVE_INFINITY;
 	return rho / (w * t);
 }
 
@@ -236,7 +253,8 @@ export function viaResistance(
 	const rOuter = drillRadius + plate;
 
 	const area = Math.PI * (rOuter * rOuter - rInner * rInner);
-	if (area <= 0) return Number.POSITIVE_INFINITY;
+	if (area <= 0)
+		return Number.POSITIVE_INFINITY;
 
 	const rho = COPPER_RESISTIVITY * (1 + COPPER_TEMP_COEFF * (tempC - 20));
 	return (rho * h) / area;

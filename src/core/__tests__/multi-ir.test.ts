@@ -8,8 +8,8 @@
  *  4. 盲埋孔被正确跳过并警告
  */
 
-import { solveMultiLayerIRDrop, viaResistanceForSpan } from '../multi-ir';
 import type { BoardSnapshot, ViaInfo } from '../types';
+import { solveMultiLayerIRDrop, viaResistanceForSpan } from '../multi-ir';
 
 let passed = 0;
 let failed = 0;
@@ -18,7 +18,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -29,7 +30,8 @@ function assertClose(a: number, b: number, tol: number, msg: string): void {
 	if (rel <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toExponential(4)} ≈ ${b.toExponential(4)}, 误差 ${(rel * 100).toFixed(2)}%)`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a.toExponential(4)}, 期望 ${b.toExponential(4)}, 误差 ${(rel * 100).toFixed(2)}%`);
 	}
@@ -238,7 +240,7 @@ function makeTwoLayerBoard(
 }
 
 async function main(): Promise<void> {
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log('多层 IR Drop 求解验证');
 	console.log('='.repeat(70));
 
@@ -359,14 +361,14 @@ async function main(): Promise<void> {
 
 		console.log(`    ok=${r.ok}  ${r.error ?? ''}`);
 		console.log(`    过孔数 ${r.viaCount}`);
-		console.log(`    警告: ${r.warnings.filter((w) => w.includes('过孔')).join(' | ')}`);
+		console.log(`    警告: ${r.warnings.filter(w => w.includes('过孔')).join(' | ')}`);
 
 		// 没有过孔时，内层实际上不参与导电（源汇都在表层）
 		// 但求解仍然会成功（内层是个孤立块，电压可以任意）
 		assertTrue(r.ok || r.error !== undefined, '无过孔情况不崩溃');
 		if (r.ok) {
 			assertTrue(
-				r.warnings.some((w) => w.includes('过孔') || w.includes('不连通')),
+				r.warnings.some(w => w.includes('过孔') || w.includes('不连通')),
 				'给出无过孔的警告',
 			);
 		}
@@ -388,12 +390,12 @@ async function main(): Promise<void> {
 
 		console.log(`    ok=${r.ok}`);
 		console.log(`    跳过的过孔数 ${r.skippedVias}`);
-		console.log(`    警告: ${r.warnings.filter((w) => w.includes('盲埋')).join(' | ')}`);
+		console.log(`    警告: ${r.warnings.filter(w => w.includes('盲埋')).join(' | ')}`);
 
 		assertTrue(r.ok, '含盲埋孔时仍能求解');
 		assertTrue(r.skippedVias === 1, '盲埋孔被跳过（不猜测层范围）');
 		assertTrue(
-			r.warnings.some((w) => w.includes('盲埋')),
+			r.warnings.some(w => w.includes('盲埋')),
 			'给出盲埋孔的警告',
 		);
 	}
@@ -419,7 +421,7 @@ async function main(): Promise<void> {
 		}
 		base.copperLayers = layers6;
 		// 每层都加铜带
-		base.traces = [1, 15, 16, 17, 18, 2].map((lid) => ({
+		base.traces = [1, 15, 16, 17, 18, 2].map(lid => ({
 			id: `tr-${lid}`,
 			net: '3V3',
 			layerId: lid,
@@ -473,7 +475,7 @@ async function main(): Promise<void> {
 		}
 	}
 
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(70));
 }

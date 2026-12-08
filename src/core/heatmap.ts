@@ -13,9 +13,9 @@
  *   官方 eext-jlc-order-dfm-checker 就是这么做的（存 pcbDfmReportData）。
  */
 
-import type { IRSolveResult } from './ir';
-import type { Grid } from './fvm';
 import type { CurrentDensityResult } from './current';
+import type { Grid } from './fvm';
+import type { IRSolveResult } from './ir';
 import { normalizeDensityField } from './current';
 
 /** 热力图的两种模式 */
@@ -123,12 +123,15 @@ export function buildHeatmapPayload(
 	if (result.ok && result.normalizedField) {
 		let maxV = 0;
 		for (let i = 0; i < nodeCount; i++) {
-			if (!grid.copper[i]) continue;
+			if (!grid.copper[i])
+				continue;
 			const v = result.normalizedField[i];
-			if (Number.isFinite(v) && v > maxV) maxV = v;
+			if (Number.isFinite(v) && v > maxV)
+				maxV = v;
 		}
 		for (let i = 0; i < nodeCount; i++) {
-			if (!grid.copper[i]) continue;
+			if (!grid.copper[i])
+				continue;
 			const v = result.normalizedField[i];
 			const norm = maxV > 0 && Number.isFinite(v) ? v / maxV : 0;
 			field[i] = Math.round(Math.max(0, Math.min(1, norm)) * 254);

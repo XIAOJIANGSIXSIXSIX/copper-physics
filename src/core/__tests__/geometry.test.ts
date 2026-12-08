@@ -8,13 +8,14 @@
  *  4. 点在多边形内判定（含孔洞）
  */
 
+import type { SimplePolygon } from '../geometry';
 import {
 	parsePolygonSource,
 	pointInPolygon,
 	pointInPolygonWithHoles,
 	polygonArea,
 	polygonBBox,
-	type SimplePolygon,
+
 } from '../geometry';
 
 let passed = 0;
@@ -24,7 +25,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -35,13 +37,14 @@ function assertClose(a: number, b: number, tol: number, msg: string): void {
 	if (d <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toFixed(4)} ≈ ${b.toFixed(4)})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}, 差 ${d}`);
 	}
 }
 
-console.log('\n' + '='.repeat(66));
+console.log(`\n${'='.repeat(66)}`);
 console.log('几何解析层验证');
 console.log('='.repeat(66));
 
@@ -51,11 +54,20 @@ console.log('\n[1] 直线模式 L');
 	// 一个 100×50 的矩形，用 L 模式描述（SVG 坐标）
 	// [x1,y1, 'L', x2,y2, 'L', x3,y3, 'L', x4,y4, 'L', x1,y1]
 	const src: any[] = [
-		0, 0, 'L',
-		100, 0, 'L',
-		100, 50, 'L',
-		0, 50, 'L',
-		0, 0,
+		0,
+		0,
+		'L',
+		100,
+		0,
+		'L',
+		100,
+		50,
+		'L',
+		0,
+		50,
+		'L',
+		0,
+		0,
 	];
 	const pts = parsePolygonSource(src, true);
 
@@ -65,7 +77,7 @@ console.log('\n[1] 直线模式 L');
 	assertTrue(pts.length >= 4, '至少解析出 4 个点');
 
 	// Y 轴翻转验证：SVG 的 y=50 应该变成笛卡尔的 y=-50
-	const hasNegY = pts.some((p) => p[1] < 0);
+	const hasNegY = pts.some(p => p[1] < 0);
 	assertTrue(hasNegY, 'Y 轴已翻转（出现负 Y 坐标）');
 
 	// 面积：100 × 50 = 5000
@@ -85,7 +97,7 @@ console.log('\n[2] 矩形模式 R');
 	assertClose(area, 20000, 1, '面积 = 200×100 = 20000');
 
 	// Y 翻转：y=20 和 y=120（20+100）应变成 -20 和 -120
-	const ys = pts.map((p) => p[1]).sort((a, b) => a - b);
+	const ys = pts.map(p => p[1]).sort((a, b) => a - b);
 	assertClose(ys[0], -120, 0.01, '最小 Y = -(20+100) = -120');
 	assertClose(ys[3], -20, 0.01, '最大 Y = -20');
 }
@@ -134,7 +146,7 @@ console.log('\n[4] 圆弧模式 ARC');
 
 	assertTrue(pts.length >= 8, '半圆至少 8 个采样点');
 
-	const ys = pts.map((p) => p[1]);
+	const ys = pts.map(p => p[1]);
 	const maxY = Math.max(...ys);
 	const minY = Math.min(...ys);
 	console.log(`    Y 范围 [${minY.toFixed(2)}, ${maxY.toFixed(2)}]`);
@@ -227,12 +239,26 @@ console.log('\n[8] 复杂混合路径（模拟真实铺铜填充）');
 {
 	// 类似真实数据的混合：直线 + 圆弧 + 直线
 	const src: any[] = [
-		0, 0, 'L',
-		100, 0, 'L',
-		100, 20, 'ARC', 90, 120, 20,
-		120, 40, 'L',
-		0, 40, 'L',
-		0, 0,
+		0,
+		0,
+		'L',
+		100,
+		0,
+		'L',
+		100,
+		20,
+		'ARC',
+		90,
+		120,
+		20,
+		120,
+		40,
+		'L',
+		0,
+		40,
+		'L',
+		0,
+		0,
 	];
 	const pts = parsePolygonSource(src, true);
 
@@ -245,7 +271,7 @@ console.log('\n[8] 复杂混合路径（模拟真实铺铜填充）');
 }
 
 // ------------------------------------------------------------
-console.log('\n' + '='.repeat(66));
+console.log(`\n${'='.repeat(66)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(66));
 

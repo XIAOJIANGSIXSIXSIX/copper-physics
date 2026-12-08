@@ -90,14 +90,16 @@ let setTimeoutWorks: boolean | null = null;
 
 /** 探测 setTimeout 是否工作（同步，用 CPU 自旋） */
 function probeSetTimeout(): boolean {
-	if (setTimeoutWorks !== null) return setTimeoutWorks;
+	if (setTimeoutWorks !== null)
+		return setTimeoutWorks;
 
 	let fired = false;
 	try {
 		setTimeout(() => {
 			fired = true;
 		}, 0);
-	} catch {
+	}
+	catch {
 		setTimeoutWorks = false;
 		return false;
 	}
@@ -105,7 +107,8 @@ function probeSetTimeout(): boolean {
 	// CPU 自旋最多 50ms 等它触发
 	const deadline = Date.now() + 50;
 	while (Date.now() < deadline) {
-		if (fired) break;
+		if (fired)
+			break;
 		/* spin */
 	}
 
@@ -129,7 +132,8 @@ export async function safeDelay(ms: number): Promise<void> {
 	await new Promise<void>((resolve) => {
 		try {
 			setTimeout(resolve, ms);
-		} catch {
+		}
+		catch {
 			resolve();
 		}
 	});

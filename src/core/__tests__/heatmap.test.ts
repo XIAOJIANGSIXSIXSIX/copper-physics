@@ -7,9 +7,10 @@
  *  3. 数据体积在 localStorage 配额内
  */
 
-import { buildHeatmapPayload, uint8ToBase64, base64ToUint8, type HeatmapPayload } from '../heatmap';
-import { rasterize, type GridOptions } from '../fvm';
+import type { GridOptions } from '../fvm';
 import type { IRSolveResult } from '../ir';
+import { rasterize } from '../fvm';
+import { base64ToUint8, buildHeatmapPayload, uint8ToBase64 } from '../heatmap';
 
 let passed = 0;
 let failed = 0;
@@ -18,7 +19,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -28,13 +30,14 @@ function assertEqual(a: unknown, b: unknown, msg: string): void {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}`);
 	}
 }
 
-console.log('\n' + '='.repeat(66));
+console.log(`\n${'='.repeat(66)}`);
 console.log('热力图数据层验证');
 console.log('='.repeat(66));
 
@@ -103,7 +106,8 @@ console.log('\n[2] 归一化场数据');
 	for (let iy = 0; iy < grid.ny; iy++) {
 		for (let ix = 0; ix < grid.nx; ix++) {
 			const idx = iy * grid.nx + ix;
-			if (!grid.copper[idx]) continue;
+			if (!grid.copper[idx])
+				continue;
 			// 从右到左线性增长
 			const t = 1 - ix / (grid.nx - 1);
 			voltageField[idx] = t * maxV;
@@ -156,8 +160,10 @@ console.log('\n[2] 归一化场数据');
 	let minV = 255;
 	let maxVV = 0;
 	for (let i = 0; i < field.length; i++) {
-		if (field[i] < minV) minV = field[i];
-		if (field[i] > maxVV) maxVV = field[i];
+		if (field[i] < minV)
+			minV = field[i];
+		if (field[i] > maxVV)
+			maxVV = field[i];
 	}
 	console.log(`    场数据范围 [${minV}, ${maxVV}]`);
 	assertTrue(minV <= 2, `最小值接近 0（实际 ${minV}）`);
@@ -241,7 +247,8 @@ console.log('\n[3] 无铜区域标记为 255');
 	// 理论占比  = 10,000 / 250,000 = 4%
 	let noCopperCount = 0;
 	for (let i = 0; i < field.length; i++) {
-		if (field[i] === 255) noCopperCount++;
+		if (field[i] === 255)
+			noCopperCount++;
 	}
 	const ratio = noCopperCount / field.length;
 	const expectedRatio = (100 * 100) / (500 * 500);
@@ -305,7 +312,7 @@ console.log('\n[4] 数据体积（localStorage 配额检查）');
 	console.log(`    压缩比约 ${((floatSize / 1024) / sizeKB).toFixed(1)} 倍（Uint8 + base64）`);
 }
 
-console.log('\n' + '='.repeat(66));
+console.log(`\n${'='.repeat(66)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(66));
 

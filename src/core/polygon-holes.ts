@@ -38,7 +38,7 @@ export interface CopperIsland {
 	outer: number[][];
 	/** 该岛内的孔洞 */
 	holes: number[][][];
-	/** 净面积（外轮廓 - 孔洞）*/
+	/** 净面积（外轮廓 - 孔洞） */
 	netArea: number;
 }
 
@@ -55,7 +55,8 @@ interface RingInfo {
 
 /** 计算多边形面积（绝对值） */
 export function ringArea(ring: number[][]): number {
-	if (ring.length < 3) return 0;
+	if (ring.length < 3)
+		return 0;
 	let a = 0;
 	for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
 		a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
@@ -65,7 +66,8 @@ export function ringArea(ring: number[][]): number {
 
 /** 判断点是否在多边形内（射线法） */
 function pointInRing(px: number, py: number, ring: number[][]): boolean {
-	if (ring.length < 3) return false;
+	if (ring.length < 3)
+		return false;
 	let inside = false;
 	for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
 		const xi = ring[i][0];
@@ -88,7 +90,8 @@ function pointInRing(px: number, py: number, ring: number[][]): boolean {
  * 这本身是异常数据。取第一个顶点的结果即可，并在测试里覆盖这种边界情况。
  */
 function ringInsideRing(inner: number[][], outer: number[][]): boolean {
-	if (inner.length === 0) return false;
+	if (inner.length === 0)
+		return false;
 	// 用质心更稳（避免顶点恰好在边界上）
 	let cx = 0;
 	let cy = 0;
@@ -113,30 +116,36 @@ export function organizeRings(rings: number[][][]): CopperIsland[] {
 	const valid: RingInfo[] = [];
 	for (let i = 0; i < rings.length; i++) {
 		const r = rings[i];
-		if (!Array.isArray(r) || r.length < 3) continue;
+		if (!Array.isArray(r) || r.length < 3)
+			continue;
 		const area = ringArea(r);
-		if (area < 1e-9) continue; // 退化环（面积 0）
+		if (area < 1e-9)
+			continue; // 退化环（面积 0）
 		valid.push({ ring: r, depth: 0, area, index: i });
 	}
 
-	if (valid.length === 0) return [];
+	if (valid.length === 0)
+		return [];
 
 	// 计算每个环被多少个其他环包含
 	for (const a of valid) {
 		let depth = 0;
 		for (const b of valid) {
-			if (a === b) continue;
+			if (a === b)
+				continue;
 			// 只有更大的环才可能包含 a
-			if (b.area <= a.area) continue;
-			if (ringInsideRing(a.ring, b.ring)) depth++;
+			if (b.area <= a.area)
+				continue;
+			if (ringInsideRing(a.ring, b.ring))
+				depth++;
 		}
 		a.depth = depth;
 	}
 
 	// 深度为偶数的环是实心区域（铜岛），奇数是孔洞
 	const islands: CopperIsland[] = [];
-	const solidRings = valid.filter((v) => v.depth % 2 === 0);
-	const holeRings = valid.filter((v) => v.depth % 2 === 1);
+	const solidRings = valid.filter(v => v.depth % 2 === 0);
+	const holeRings = valid.filter(v => v.depth % 2 === 1);
 
 	// 每个实心环建一个岛
 	for (const s of solidRings) {
@@ -182,7 +191,7 @@ export function ringsToPolygons(rings: number[][][]): Array<{
 	outer: number[][];
 	holes: number[][][];
 }> {
-	return organizeRings(rings).map((isl) => ({
+	return organizeRings(rings).map(isl => ({
 		outer: isl.outer,
 		holes: isl.holes,
 	}));

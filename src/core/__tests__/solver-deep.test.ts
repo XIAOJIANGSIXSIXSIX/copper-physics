@@ -8,7 +8,7 @@
  *   4. 大规模稀疏矩阵的正确性（与稠密解对比）
  */
 
-import { LaplacianBuilder, solvePCG, applyDirichlet, spmv } from '../solver';
+import { applyDirichlet, LaplacianBuilder, solvePCG, spmv } from '../solver';
 
 let passed = 0;
 let failed = 0;
@@ -17,7 +17,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -28,7 +29,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (d <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toFixed(8)} ≈ ${b.toFixed(8)})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}, 差 ${d}`);
 	}
@@ -41,7 +43,8 @@ function toDense(A: any): number[][] {
 	for (let i = 0; i < n; i++) {
 		for (let k = A.rowPtr[i]; k < A.rowPtr[i + 1]; k++) {
 			const j = A.colIdx[k];
-			if (j >= 0) M[i][j] += A.values[k];
+			if (j >= 0)
+				M[i][j] += A.values[k];
 		}
 	}
 	return M;
@@ -56,16 +59,19 @@ function gaussianSolve(M: number[][], b: number[]): number[] {
 		// 选主元
 		let piv = col;
 		for (let r = col + 1; r < n; r++) {
-			if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r;
+			if (Math.abs(A[r][col]) > Math.abs(A[piv][col]))
+				piv = r;
 		}
 		[A[col], A[piv]] = [A[piv], A[col]];
 
 		const d = A[col][col];
-		if (Math.abs(d) < 1e-14) continue;
+		if (Math.abs(d) < 1e-14)
+			continue;
 
 		for (let r = col + 1; r < n; r++) {
 			const f = A[r][col] / d;
-			if (f === 0) continue;
+			if (f === 0)
+				continue;
 			for (let c = col; c <= n; c++) A[r][c] -= f * A[col][c];
 		}
 	}
@@ -111,7 +117,8 @@ async function main() {
 		// 对角元应该 > 0（正定）
 		let allPositive = true;
 		for (let i = 0; i < 4; i++) {
-			if (M[i][i] <= 0) allPositive = false;
+			if (M[i][i] <= 0)
+				allPositive = false;
 		}
 		assertTrue(allPositive, '对角元全为正（正定性）');
 	}
@@ -140,8 +147,8 @@ async function main() {
 		// 稠密参考解
 		const dense = gaussianSolve(toDense(Af), Array.from(bf));
 
-		console.log(`    PCG:     ${Array.from(pcg.x).map((v) => v.toFixed(6)).join(', ')}`);
-		console.log(`    稠密参考: ${dense.map((v) => v.toFixed(6)).join(', ')}`);
+		console.log(`    PCG:     ${Array.from(pcg.x).map(v => v.toFixed(6)).join(', ')}`);
+		console.log(`    稠密参考: ${dense.map(v => v.toFixed(6)).join(', ')}`);
 
 		let maxDiff = 0;
 		for (let i = 0; i < n; i++) {
@@ -169,7 +176,7 @@ async function main() {
 		const { A: Af, b: bf } = applyDirichlet(A, rhs, fixed);
 		const r = await solvePCG(Af, bf, 5000, 1e-14);
 
-		console.log(`    解: ${Array.from(r.x).map((v) => v.toFixed(6)).join(', ')}`);
+		console.log(`    解: ${Array.from(r.x).map(v => v.toFixed(6)).join(', ')}`);
 		assertClose(r.x[0], 1.0, 1e-8, '固定点 0 = 1V');
 		assertClose(r.x[3], 0.0, 1e-8, '固定点 3 = 0V');
 		assertClose(r.x[1], 2 / 3, 1e-8, '中间点 1 = 2/3V（线性分布）');
@@ -188,12 +195,12 @@ async function main() {
 
 		// 固定节点 2 的行应该是单位行
 		const M = toDense(Af);
-		console.log(`    M[2] = [${M[2].map((v) => v.toFixed(3)).join(', ')}]`);
+		console.log(`    M[2] = [${M[2].map(v => v.toFixed(3)).join(', ')}]`);
 		assertClose(M[2][2], 1, 1e-12, '固定节点行的对角元 = 1');
 		assertClose(M[2][0], 0, 1e-12, '固定节点行其他元 = 0');
 
 		// 节点 1 与节点 2 的连接应该被消去（因为 2 是固定节点）
-		console.log(`    M[1] = [${M[1].map((v) => v.toFixed(3)).join(', ')}]`);
+		console.log(`    M[1] = [${M[1].map(v => v.toFixed(3)).join(', ')}]`);
 		assertClose(M[1][2], 0, 1e-12, '非固定行里指向固定节点的列被消去');
 	}
 
@@ -209,13 +216,14 @@ async function main() {
 		// 加一些跨接（用固定 seed 保证可重复）
 		let seed = 12345;
 		const rand = () => {
-			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-			return seed / 0x7fffffff;
+			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+			return seed / 0x7FFFFFFF;
 		};
 		for (let k = 0; k < 20; k++) {
 			const i = Math.floor(rand() * n);
 			const j = Math.floor(rand() * n);
-			if (i !== j) b.addResistor(i, j, 1 + rand() * 2);
+			if (i !== j)
+				b.addResistor(i, j, 1 + rand() * 2);
 		}
 
 		const A = b.build();
@@ -264,7 +272,8 @@ async function main() {
 		try {
 			const { A: Af, b: bf } = applyDirichlet(A, rhs, fixed);
 			res = await solvePCG(Af, bf, 1000, 1e-10);
-		} catch (e) {
+		}
+		catch (e) {
 			crashed = true;
 			console.log(`    抛出异常: ${e}`);
 		}
@@ -277,7 +286,7 @@ async function main() {
 		}
 	}
 
-	console.log('\n' + '='.repeat(66));
+	console.log(`\n${'='.repeat(66)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(66));
 }
@@ -287,4 +296,5 @@ main().catch((e) => {
 	process.exit(1);
 });
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

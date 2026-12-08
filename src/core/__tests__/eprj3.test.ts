@@ -12,8 +12,8 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseEprj3Document, readEprj3Project } from '../eprj3';
 import { runDiagnostics } from '../diagnostics';
+import { parseEprj3Document, readEprj3Project } from '../eprj3';
 
 let passed = 0;
 let failed = 0;
@@ -22,7 +22,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -32,7 +33,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -42,7 +44,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (Math.abs(a - b) <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a} ≈ ${b})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}`);
 	}
@@ -62,21 +65,22 @@ const VALID_EPCB2 = `{"type":"DOCHEAD","ticket":0,"id":"DOCHEAD"}||{"docType":"P
 /** 造临时 eprj3 工程 */
 function makeTempProject(content: string): string {
 	const dir = path.join(process.cwd(), 'build', 'tmp-eprj3-test');
-	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+	if (!fs.existsSync(dir))
+		fs.mkdirSync(dir, { recursive: true });
 	const file = path.join(dir, 'PCB1.epcb2');
 	fs.writeFileSync(file, content, 'utf8');
 	return dir;
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('eprj3 适配器测试');
 console.log('='.repeat(70));
 
 // ============================================================
 console.log('\n[1] 单行记录解析');
 {
-	const line =
-		'{"type":"LINE","ticket":4,"id":"aaaa000000000001"}||{"layerId":1,"netName":"3V3","startX":0,"startY":50,"endX":2000,"endY":50,"width":100}|';
+	const line
+		= '{"type":"LINE","ticket":4,"id":"aaaa000000000001"}||{"layerId":1,"netName":"3V3","startX":0,"startY":50,"endX":2000,"endY":50,"width":100}|';
 
 	// parseEprj3Document 需要文件，这里间接测（通过临时文件）
 	const dir = makeTempProject(content(line));
@@ -96,9 +100,9 @@ console.log('\n[1] 单行记录解析');
 
 function content(line: string): string {
 	return (
-		'{"type":"DOCHEAD","ticket":0,"id":"DOCHEAD"}||{"docType":"PCB","uuid":"1111111111111111","version":"3.0"}|\n' +
-		line +
-		'\n'
+		`{"type":"DOCHEAD","ticket":0,"id":"DOCHEAD"}||{"docType":"PCB","uuid":"1111111111111111","version":"3.0"}|\n${
+			line
+		}\n`
 	);
 }
 
@@ -164,7 +168,7 @@ console.log('\n[3] 端到端：eprj3 → 诊断');
 	// 预期：power-not-poured（3V3 无铺铜）
 	assertTrue(report.findings.length >= 1, '至少报出 1 条问题');
 	assertTrue(
-		report.findings.some((f) => f.ruleId === 'power-not-poured'),
+		report.findings.some(f => f.ruleId === 'power-not-poured'),
 		'报出 power-not-poured（3V3 有焊盘但无铺铜）',
 	);
 }
@@ -174,13 +178,15 @@ console.log('\n[4] 容错：畸形输入');
 {
 	// 空文件
 	const dir1 = path.join(process.cwd(), 'build', 'tmp-eprj3-test2');
-	if (!fs.existsSync(dir1)) fs.mkdirSync(dir1, { recursive: true });
+	if (!fs.existsSync(dir1))
+		fs.mkdirSync(dir1, { recursive: true });
 	fs.writeFileSync(path.join(dir1, 'empty.epcb2'), '', 'utf8');
 
 	let threw = false;
 	try {
 		readEprj3Project(dir1);
-	} catch (e) {
+	}
+	catch (e) {
 		threw = true;
 		console.log(`    空文件抛异常（预期）: ${String(e).slice(0, 80)}`);
 	}
@@ -188,7 +194,8 @@ console.log('\n[4] 容错：畸形输入');
 
 	// 只有 DOCHEAD 没有数据
 	const dir2 = path.join(process.cwd(), 'build', 'tmp-eprj3-test3');
-	if (!fs.existsSync(dir2)) fs.mkdirSync(dir2, { recursive: true });
+	if (!fs.existsSync(dir2))
+		fs.mkdirSync(dir2, { recursive: true });
 	fs.writeFileSync(
 		path.join(dir2, 'onlyhead.epcb2'),
 		'{"type":"DOCHEAD","ticket":0,"id":"DOCHEAD"}||{"docType":"PCB","uuid":"2222222222222222","version":"3.0"}|\n',
@@ -198,7 +205,8 @@ console.log('\n[4] 容错：畸形输入');
 	let threw2 = false;
 	try {
 		readEprj3Project(dir2);
-	} catch (e) {
+	}
+	catch (e) {
 		threw2 = true;
 	}
 	assertTrue(threw2, '只有 DOCHEAD 也抛异常（不返回空板）');
@@ -237,7 +245,8 @@ console.log('\n[6] 盲埋孔层范围（从设计规则表解析）');
 `;
 
 	const dir = path.join(process.cwd(), 'build', 'tmp-eprj3-blind');
-	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+	if (!fs.existsSync(dir))
+		fs.mkdirSync(dir, { recursive: true });
 	fs.writeFileSync(path.join(dir, 'PCB1.epcb2'), blindViaProject, 'utf8');
 
 	const board = readEprj3Project(dir);
@@ -245,15 +254,15 @@ console.log('\n[6] 盲埋孔层范围（从设计规则表解析）');
 	console.log(`    读到 ${board.vias.length} 个过孔`);
 	for (const v of board.vias) {
 		console.log(
-			`      ${v.id.slice(-4)} kind=${v.kind} 层=${v.fromLayerId}→${v.toLayerId} ` +
-				`规则=${v.blindViaRuleName || '(无)'} 未知=${v.layerRangeUnknown || false}`,
+			`      ${v.id.slice(-4)} kind=${v.kind} 层=${v.fromLayerId}→${v.toLayerId} `
+			+ `规则=${v.blindViaRuleName || '(无)'} 未知=${v.layerRangeUnknown || false}`,
 		);
 	}
 
 	assertEqual(board.vias.length, 3, '读到 3 个过孔');
 
 	// 第一个：盲埋孔，规则能查到 → 层范围 1→16
-	const v1 = board.vias.find((v) => v.id === 'bbbb000000000001');
+	const v1 = board.vias.find(v => v.id === 'bbbb000000000001');
 	assertTrue(!!v1, '找到第一个盲埋孔');
 	if (v1) {
 		assertEqual(v1.kind, 'blind', 'viaType=1 → blind');
@@ -263,7 +272,7 @@ console.log('\n[6] 盲埋孔层范围（从设计规则表解析）');
 	}
 
 	// 第二个：盲埋孔，规则查不到 → 兜底 + 标记未知
-	const v2 = board.vias.find((v) => v.id === 'bbbb000000000002');
+	const v2 = board.vias.find(v => v.id === 'bbbb000000000002');
 	assertTrue(!!v2, '找到第二个盲埋孔');
 	if (v2) {
 		assertEqual(v2.kind, 'blind', 'viaType=1 → blind');
@@ -271,7 +280,7 @@ console.log('\n[6] 盲埋孔层范围（从设计规则表解析）');
 	}
 
 	// 第三个：通孔 → 贯穿所有层
-	const v3 = board.vias.find((v) => v.id === 'bbbb000000000003');
+	const v3 = board.vias.find(v => v.id === 'bbbb000000000003');
 	assertTrue(!!v3, '找到通孔');
 	if (v3) {
 		assertEqual(v3.kind, 'through', 'viaType=0 → through');
@@ -279,13 +288,14 @@ console.log('\n[6] 盲埋孔层范围（从设计规则表解析）');
 	}
 
 	// 警告应该说明解析情况
-	const blindWarning = board.warnings.find((w) => w.includes('盲埋孔'));
+	const blindWarning = board.warnings.find(w => w.includes('盲埋孔'));
 	console.log(`    警告：${blindWarning ?? '(无)'}`);
 	assertTrue(!!blindWarning, '给出盲埋孔解析情况警告');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

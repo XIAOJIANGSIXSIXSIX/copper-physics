@@ -12,17 +12,17 @@
  * 我们要验证的是：L1 能不能在全绿的板上发现 DRC 不查的问题。
  */
 
-import * as fs from 'node:fs';
-import { runDiagnostics, isPowerNet, isGroundNet } from '../src/core/diagnostics';
 import type {
 	BoardSnapshot,
+	ComponentInfo,
 	CopperLayer,
-	TraceSegment,
-	ViaInfo,
 	PadInfo,
 	PourInfo,
-	ComponentInfo,
+	TraceSegment,
+	ViaInfo,
 } from '../src/core/types';
+import * as fs from 'node:fs';
+import { isGroundNet, isPowerNet, runDiagnostics } from '../src/core/diagnostics';
 
 /** EasyEDA dump 的原始格式 */
 interface RawDump {
@@ -160,24 +160,31 @@ function adaptDump(raw: RawDump): BoardSnapshot {
 	warnings.push('叠层用已知六层配置（dump 不含叠层数据）');
 
 	// ---- 板框 ----
-	let points: number[][] = [];
+	const points: number[][] = [];
 	const rawPts = raw.outline?.points ?? [];
 	for (const p of rawPts) {
-		if (Array.isArray(p) && p.length >= 2) points.push([Number(p[0]), Number(p[1])]);
+		if (Array.isArray(p) && p.length >= 2) {
+			points.push([Number(p[0]), Number(p[1])]);
+		}
 		else if (p && typeof p === 'object' && 'value' in p) {
 			const v = (p as any).value;
-			if (Array.isArray(v) && v.length >= 2) points.push([Number(v[0]), Number(v[1])]);
+			if (Array.isArray(v) && v.length >= 2)
+				points.push([Number(v[0]), Number(v[1])]);
 		}
 	}
 
 	let bbox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 	if (points.length > 0) {
-		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+		let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
 		for (const [x, y] of points) {
-			if (x < minX) minX = x;
-			if (y < minY) minY = y;
-			if (x > maxX) maxX = x;
-			if (y > maxY) maxY = y;
+			if (x < minX)
+				minX = x;
+			if (y < minY)
+				minY = y;
+			if (x > maxX)
+				maxX = x;
+			if (y > maxY)
+				maxY = y;
 		}
 		bbox = { minX, minY, maxX, maxY };
 	}
@@ -216,7 +223,7 @@ function main() {
 	console.log(`  焊盘    ${board.pads.length}`);
 	console.log(`  走线    ${board.traces.length}`);
 	console.log(`  过孔    ${board.vias.length}`);
-	console.log(`  铺铜    ${board.pours.length}（${board.pours.filter((p) => p.hasFill).length} 有实铜）`);
+	console.log(`  铺铜    ${board.pours.length}（${board.pours.filter(p => p.hasFill).length} 有实铜）`);
 	console.log(`  铜层    ${board.copperLayers.length}`);
 	console.log(`  板框    ${(board.outline.bbox.maxX - board.outline.bbox.minX).toFixed(0)} × ${(board.outline.bbox.maxY - board.outline.bbox.minY).toFixed(0)} mil`);
 	console.log('');
@@ -224,7 +231,8 @@ function main() {
 	// 网络统计
 	const netPads = new Map<string, number>();
 	for (const p of board.pads) {
-		if (p.net) netPads.set(p.net, (netPads.get(p.net) ?? 0) + 1);
+		if (p.net)
+			netPads.set(p.net, (netPads.get(p.net) ?? 0) + 1);
 	}
 	console.log('电源网络：');
 	for (const [net, cnt] of [...netPads.entries()].sort((a, b) => b[1] - a[1])) {
@@ -250,7 +258,8 @@ function main() {
 
 	if (report.findings.length === 0) {
 		console.log('✓ 未发现问题');
-	} else {
+	}
+	else {
 		for (const f of report.findings) {
 			const mark = f.severity === 'error' ? '✗' : f.severity === 'warning' ? '!' : '·';
 			console.log(`${mark} [${f.severity}] ${f.ruleId}`);

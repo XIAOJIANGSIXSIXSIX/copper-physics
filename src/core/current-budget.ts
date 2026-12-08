@@ -30,7 +30,7 @@
  */
 
 import type { BoardSnapshot, ComponentInfo } from './types';
-import { isPowerNet, isGroundNet } from './diagnostics';
+import { isGroundNet, isPowerNet } from './diagnostics';
 
 /** 一个电流来源 */
 export interface CurrentSource {
@@ -80,14 +80,15 @@ export interface CurrentBudget {
  * 支持：`354mA` / `3A` / `500nA` / `60uA` / `0.5A` / `100 mA`
  */
 export function parseCurrentToMA(raw: string): number | null {
-	if (!raw) return null;
+	if (!raw)
+		return null;
 
 	const s = String(raw).trim();
 	// 去掉千分位逗号
 	const cleaned = s.replace(/,/g, '');
 
 	// 匹配数字 + 单位
-	const m = cleaned.match(/([\d.]+)\s*([numµμ]?A)\b/i);
+	const m = cleaned.match(/([\d.]+)\s*([numµ]?A)\b/i);
 	if (!m) {
 		// 也可能是纯数字（不带单位），按 mA 处理
 		const numOnly = cleaned.match(/^([\d.]+)$/);
@@ -99,13 +100,18 @@ export function parseCurrentToMA(raw: string): number | null {
 	}
 
 	const v = Number.parseFloat(m[1]);
-	if (!Number.isFinite(v)) return null;
+	if (!Number.isFinite(v))
+		return null;
 
 	const unit = m[2].toLowerCase();
-	if (unit === 'a') return v * 1000;
-	if (unit === 'ma') return v;
-	if (unit === 'ua' || unit === 'µa' || unit === 'μa') return v / 1000;
-	if (unit === 'na') return v / 1e6;
+	if (unit === 'a')
+		return v * 1000;
+	if (unit === 'ma')
+		return v;
+	if (unit === 'ua' || unit === 'µa' || unit === 'μa')
+		return v / 1000;
+	if (unit === 'na')
+		return v / 1e6;
 
 	return null;
 }
@@ -114,11 +120,11 @@ export function parseCurrentToMA(raw: string): number | null {
 function isCurrentKey(key: string): boolean {
 	const k = key.toLowerCase().replace(/\s+/g, ' ').trim();
 	return (
-		k.includes('current') ||
-		k.includes('amp') ||
+		k.includes('current')
+		|| k.includes('amp')
 		// LCSC 有些用 "Icc" / "Iq"
-		k === 'icc' ||
-		k === 'iq'
+		|| k === 'icc'
+		|| k === 'iq'
 	);
 }
 
@@ -153,10 +159,10 @@ function classifyCurrentKey(key: string, componentDesignator?: string): CurrentS
 
 	// ★ 浪涌/峰值承受能力（不是耗电）
 	if (
-		k.includes('surge') ||
-		k.includes('peak') ||
-		k.includes('non-repetitive') ||
-		k.includes('nonrepetitive')
+		k.includes('surge')
+		|| k.includes('peak')
+		|| k.includes('non-repetitive')
+		|| k.includes('nonrepetitive')
 	) {
 		return 'capability';
 	}
@@ -165,16 +171,17 @@ function classifyCurrentKey(key: string, componentDesignator?: string): CurrentS
 	//   J*/USB*/P* 这些位号是连接器，它们的 Current Rating 是承载能力
 	if (k.includes('rating') || k.includes('rated') || k.includes('max')) {
 		const des = String(componentDesignator ?? '').toUpperCase();
-		const isConnector = /^(J|USB|P|CN|CON|X)\d/.test(des) || /^(J|USB|P|CN|CON|X)$/.test(des);
-		if (isConnector) return 'capability';
+		const isConnector = /^([JPX]|USB|CN|CON)\d/.test(des) || /^([JPX]|USB|CN|CON)$/.test(des);
+		if (isConnector)
+			return 'capability';
 		return 'rating';
 	}
 
 	if (
-		k.includes('receive') ||
-		k.includes('send') ||
-		k.includes('operating') ||
-		k.includes('supply')
+		k.includes('receive')
+		|| k.includes('send')
+		|| k.includes('operating')
+		|| k.includes('supply')
 	) {
 		return 'operating';
 	}
@@ -203,15 +210,19 @@ export function extractComponentCurrents(comp: ComponentInfo): CurrentSource[] {
 	const props = comp.otherProperty ?? {};
 
 	for (const [key, value] of Object.entries(props)) {
-		if (!isCurrentKey(key)) continue;
-		if (value === null || value === undefined) continue;
+		if (!isCurrentKey(key))
+			continue;
+		if (value === null || value === undefined)
+			continue;
 
 		const raw = String(value);
 		// 跳过占位符
-		if (raw === '-' || raw === '' || raw.toLowerCase() === 'n/a') continue;
+		if (raw === '-' || raw === '' || raw.toLowerCase() === 'n/a')
+			continue;
 
 		const ma = parseCurrentToMA(raw);
-		if (ma === null || ma <= 0) continue;
+		if (ma === null || ma <= 0)
+			continue;
 
 		// 对于同一个器件的多个电流值，取最大的那个作为工作电流
 		// （ESP32-C6 的 Send 354mA > Receive 71mA，取 354mA）
@@ -241,13 +252,15 @@ function inferComponentNet(comp: ComponentInfo, board: BoardSnapshot): string | 
 	// 收集该器件所有焊盘的网络
 	const nets = new Set<string>();
 	for (const p of board.pads) {
-		if (p.componentDesignator !== comp.designator) continue;
-		if (!p.net) continue;
+		if (p.componentDesignator !== comp.designator)
+			continue;
+		if (!p.net)
+			continue;
 		nets.add(p.net);
 	}
 
 	// 找电源网络（排除地）
-	const powerNets = [...nets].filter((n) => isPowerNet(n) && !isGroundNet(n));
+	const powerNets = [...nets].filter(n => isPowerNet(n) && !isGroundNet(n));
 
 	if (powerNets.length === 1) {
 		// 只有一个电源网络，确定性强
@@ -265,10 +278,10 @@ function inferComponentNet(comp: ComponentInfo, board: BoardSnapshot): string | 
 				for (const n of powerNets) {
 					const nm = n.toUpperCase();
 					if (
-						(v === 3.3 && /3V3|3\.3V/.test(nm)) ||
-						(v === 2.8 && /2V8|2\.8V/.test(nm)) ||
-						(v === 1.8 && /1V8|1\.8V/.test(nm)) ||
-						(v === 5 && /5V|VBUS/.test(nm))
+						(v === 3.3 && /3V3|3\.3V/.test(nm))
+						|| (v === 2.8 && /2V8|2\.8V/.test(nm))
+						|| (v === 1.8 && /1V8|1\.8V/.test(nm))
+						|| (v === 5 && /5V|VBUS/.test(nm))
 					) {
 						return n;
 					}
@@ -286,14 +299,16 @@ function inferComponentNet(comp: ComponentInfo, board: BoardSnapshot): string | 
  * 计算电流预算
  *
  * @param board 板级快照
- * @param options 可选的用户覆盖（网络名 → 电流 mA）
+ * @param options 可选配置
+ * @param options.overrides 用户手工指定的电流（网络名 → mA），优先级最高
+ * @param options.includeStandby 是否把待机电流也计入（默认 false）
  */
 export function computeCurrentBudget(
 	board: BoardSnapshot,
 	options?: {
 		/** 用户手工指定的电流（mA），优先级最高 */
 		overrides?: Map<string, number>;
-		/** 是否把待机电流也算进去（默认 false，只看工作电流）*/
+		/** 是否把待机电流也算进去（默认 false，只看工作电流） */
 		includeStandby?: boolean;
 	},
 ): CurrentBudget {
@@ -319,8 +334,10 @@ export function computeCurrentBudget(
 		// ★ 关键：capability（供电能力）永远不计入负载预算
 		//   LDO 的 Output Current 是它能给多少，不是它吃多少
 		const usable = currents.filter((c) => {
-			if (c.kind === 'capability') return false;
-			if (c.kind === 'standby' && !includeStandby) return false;
+			if (c.kind === 'capability')
+				return false;
+			if (c.kind === 'standby' && !includeStandby)
+				return false;
 			return true;
 		});
 
@@ -339,7 +356,8 @@ export function computeCurrentBudget(
 		// 同一器件多个电流：取最大的（保守）
 		let maxCurrent = usable[0];
 		for (const c of usable) {
-			if (c.currentMA > maxCurrent.currentMA) maxCurrent = c;
+			if (c.currentMA > maxCurrent.currentMA)
+				maxCurrent = c;
 		}
 
 		// 归属网络
@@ -363,28 +381,30 @@ export function computeCurrentBudget(
 	// 未归属的电流总量
 	let unassignedMA = 0;
 	for (const s of sources) {
-		if (!s.net) unassignedMA += s.currentMA;
+		if (!s.net)
+			unassignedMA += s.currentMA;
 	}
 
 	if (unassignedMA > 0) {
 		warnings.push(
-			`有 ${unassignedMA.toFixed(1)}mA 的电流无法归属到具体网络` +
-				`（器件没有电源焊盘或无法推断）`,
+			`有 ${unassignedMA.toFixed(1)}mA 的电流无法归属到具体网络`
+			+ `（器件没有电源焊盘或无法推断）`,
 		);
 	}
 
 	if (withoutCurrent.length > 0) {
 		warnings.push(
-			`${withoutCurrent.length} 个器件没有电流数据：${withoutCurrent.slice(0, 8).join(', ')}` +
-				(withoutCurrent.length > 8 ? ' 等' : '') +
-				`。这些器件的耗电未计入。`,
+			`${withoutCurrent.length} 个器件没有电流数据：${withoutCurrent.slice(0, 8).join(', ')}${
+				withoutCurrent.length > 8 ? ' 等' : ''
+			}。这些器件的耗电未计入。`,
 		);
 	}
 
 	// 检查每个网络是否有来源
 	for (const net of byNet.keys()) {
-		const netSources = sources.filter((s) => s.net === net);
-		if (netSources.length === 0) continue;
+		const netSources = sources.filter(s => s.net === net);
+		if (netSources.length === 0)
+			continue;
 	}
 
 	return {
@@ -400,9 +420,11 @@ export function computeCurrentBudget(
 function isLikelyConsumer(comp: ComponentInfo): boolean {
 	const des = comp.designator.toUpperCase();
 	// 电阻/电容/电感/连接器/测试点不算
-	if (/^(R|C|L|J|TP|F|FB|Y|X)\d/.test(des)) return false;
+	if (/^([RCLJFYX]|TP|FB)\d/.test(des))
+		return false;
 	// U（IC）/ M（马达）/ D（二极管，虽然耗电小）/ Q（三极管）
-	if (/^(U|M|D|Q|LED|D)/.test(des)) return true;
+	if (/^([UMDQ]|LED)/.test(des))
+		return true;
 	return false;
 }
 
@@ -443,12 +465,12 @@ export function formatCurrentBudget(budget: CurrentBudget): string {
 	L.push('电流来源明细：');
 	for (const s of budget.sources) {
 		const netLabel = s.net ?? '(未归属)';
-		const kindLabel =
-			s.kind === 'operating' ? '工作' : s.kind === 'standby' ? '待机' : s.kind === 'rating' ? '额定' : '?';
+		const kindLabel
+			= s.kind === 'operating' ? '工作' : s.kind === 'standby' ? '待机' : s.kind === 'rating' ? '额定' : '?';
 		L.push(
-			`  ${s.designator.padEnd(6)} → ${netLabel.padEnd(12)} ` +
-				`${s.currentMA.toFixed(1).padStart(8)} mA  [${kindLabel}] ` +
-				`来自 "${s.propertyKey}" = "${s.rawValue}"`,
+			`  ${s.designator.padEnd(6)} → ${netLabel.padEnd(12)} `
+			+ `${s.currentMA.toFixed(1).padStart(8)} mA  [${kindLabel}] `
+			+ `来自 "${s.propertyKey}" = "${s.rawValue}"`,
 		);
 	}
 

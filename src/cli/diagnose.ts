@@ -23,15 +23,15 @@
  * 其中 diag-run.js 是 `diag.js` + `return await CPDiag.runAll();`
  */
 
-import { captureBoard } from '../core/snapshot';
-import { runDiagnostics } from '../core/diagnostics';
-import { computeCurrentBudget } from '../core/current-budget';
-import { solveIRDrop } from '../core/ir';
-import { rasterize, assembleEdges, nodesInRect } from '../core/fvm';
-import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
-import { LaplacianBuilder, solvePCG, applyDirichlet } from '../core/solver';
-import { yieldToEventLoop } from '../core/async-util';
 import type { BoardSnapshot } from '../core/types';
+import { yieldToEventLoop } from '../core/async-util';
+import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
+import { computeCurrentBudget } from '../core/current-budget';
+import { runDiagnostics } from '../core/diagnostics';
+import { assembleEdges, nodesInRect, rasterize } from '../core/fvm';
+import { solveIRDrop } from '../core/ir';
+import { captureBoard } from '../core/snapshot';
+import { applyDirichlet, LaplacianBuilder, solvePCG } from '../core/solver';
 
 // ============================================================
 // 1. 异步原语检测
@@ -57,7 +57,8 @@ export async function checkAsyncPrimitives() {
 					spins++;
 					if (spins > 500000) {
 						resolve('TIMEOUT');
-					} else {
+					}
+					else {
 						Promise.resolve().then(check);
 					}
 				};
@@ -80,7 +81,8 @@ export async function checkAsyncPrimitives() {
 			new Promise<string>((resolve) => {
 				try {
 					setTimeout(() => resolve('OK'), 0);
-				} catch {
+				}
+				catch {
 					resolve('THROW');
 				}
 			}),
@@ -101,7 +103,8 @@ export async function checkAsyncPrimitives() {
 			new Promise<string>((resolve) => {
 				try {
 					setTimeout(() => resolve('OK'), 1);
-				} catch {
+				}
+				catch {
 					resolve('THROW');
 				}
 			}),
@@ -148,7 +151,8 @@ export async function checkAsyncPrimitives() {
 						const ch = new MessageChannel();
 						ch.port1.onmessage = () => resolve(true);
 						ch.port2.postMessage(null);
-					} catch {
+					}
+					catch {
 						resolve(false);
 					}
 				}),
@@ -187,16 +191,21 @@ export async function checkCapture() {
 
 	// 坐标范围检查
 	const bbox = (pts: number[][]) => {
-		if (pts.length === 0) return null;
-		let minX = Infinity,
-			minY = Infinity,
-			maxX = -Infinity,
-			maxY = -Infinity;
+		if (pts.length === 0)
+			return null;
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
 		for (const [x, y] of pts) {
-			if (x < minX) minX = x;
-			if (y < minY) minY = y;
-			if (x > maxX) maxX = x;
-			if (y > maxY) maxY = y;
+			if (x < minX)
+				minX = x;
+			if (y < minY)
+				minY = y;
+			if (x > maxX)
+				maxX = x;
+			if (y > maxY)
+				maxY = y;
 		}
 		return {
 			minX: Math.round(minX),
@@ -208,7 +217,7 @@ export async function checkCapture() {
 
 	const tracePts: number[][] = [];
 	for (const t of board.traces) tracePts.push([t.x1, t.y1], [t.x2, t.y2]);
-	const padPts: number[][] = board.pads.map((p) => [p.x, p.y]);
+	const padPts: number[][] = board.pads.map(p => [p.x, p.y]);
 	const pourPts: number[][] = [];
 	for (const p of board.pours) {
 		for (const ring of p.fillPolygons) pourPts.push(...ring);
@@ -224,7 +233,7 @@ export async function checkCapture() {
 		const k = `${p.widthMil.toFixed(1)}x${p.heightMil.toFixed(1)}`;
 		sizeDist[k] = (sizeDist[k] ?? 0) + 1;
 	}
-	const defaultSizeCount = board.pads.filter((p) => p.widthMil === 20 && p.heightMil === 20).length;
+	const defaultSizeCount = board.pads.filter(p => p.widthMil === 20 && p.heightMil === 20).length;
 
 	return {
 		totalMs,
@@ -246,10 +255,10 @@ export async function checkCapture() {
 			pour: pourBBox,
 			// ★ 铺铜应该与焊盘在同一量级（×10 换算生效的判据）
 			pourMatchesPad:
-				pourBBox !== null &&
-				padBBox !== null &&
-				Math.abs(pourBBox.maxX - padBBox.maxX) < 500 &&
-				Math.abs(pourBBox.maxY - padBBox.maxY) < 500,
+				pourBBox !== null
+				&& padBBox !== null
+				&& Math.abs(pourBBox.maxX - padBBox.maxX) < 500
+				&& Math.abs(pourBBox.maxY - padBBox.maxY) < 500,
 		},
 		padSizes: {
 			distinct: Object.keys(sizeDist).length,
@@ -262,7 +271,7 @@ export async function checkCapture() {
 		pours: {
 			ringTotal: board.pours.reduce((s, p) => s + p.fillPolygons.length, 0),
 			islandTotal: board.pours.reduce((s, p) => s + p.fillPolygons.length, 0),
-			detail: board.pours.map((p) => ({
+			detail: board.pours.map(p => ({
 				layer: p.layerId,
 				net: p.net,
 				islands: p.fillPolygons.length,
@@ -308,7 +317,7 @@ export async function checkDiagnostics() {
 			total: report.findings.length,
 			counts: report.counts,
 			byRule,
-			topFindings: report.findings.slice(0, 8).map((f) => ({
+			topFindings: report.findings.slice(0, 8).map(f => ({
 				rule: f.ruleId,
 				severity: f.severity,
 				title: f.title,
@@ -320,7 +329,7 @@ export async function checkDiagnostics() {
 			ms: budgetMs,
 			byNet: budgetByNet,
 			sourceCount: budget.sources.length,
-			sources: budget.sources.slice(0, 10).map((s) => ({
+			sources: budget.sources.slice(0, 10).map(s => ({
 				des: s.designator,
 				net: s.net,
 				ma: Math.round(s.currentMA * 10) / 10,
@@ -364,7 +373,8 @@ export async function checkIRDropPerformance() {
 	const bounds = polygonsBounds(polys);
 	mark('polygonsBounds', t, JSON.stringify(bounds));
 
-	if (!bounds) return { error: '包围盒失败', marks };
+	if (!bounds)
+		return { error: '包围盒失败', marks };
 
 	// 栅格化
 	const gridMil = 7.87;

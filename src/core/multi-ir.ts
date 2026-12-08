@@ -45,13 +45,13 @@
  * - 过孔只连一层与另一层；跨多层的通孔按"相邻层逐对连接"处理
  */
 
+import type { Grid } from './fvm';
 import type { BoardSnapshot, ViaInfo } from './types';
-import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF, viaResistance } from './types';
-import { rasterize, assembleEdges, nodesInRect, nearestCopperNodes, type Grid, type GridOptions } from './fvm';
-import type { SimplePolygon } from './geometry';
-import { extractCopperPolygons } from './copper-extract';
-import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
 import { yieldToEventLoop } from './async-util';
+import { extractCopperPolygons } from './copper-extract';
+import { assembleEdges, nearestCopperNodes, nodesInRect, rasterize } from './fvm';
+import { applyDirichlet, LaplacianBuilder, solvePCG } from './solver';
+import { viaResistance } from './types';
 
 /** 多层求解选项 */
 export interface MultiLayerOptions {
@@ -148,9 +148,10 @@ function layerSpanThickness(
 ): number {
 	// 简化：按两层之间所有铜层+介质的厚度累加
 	const sorted = [...snapshot.copperLayers].sort((a, b) => a.zIndex - b.zIndex);
-	const iFrom = sorted.findIndex((l) => l.id === fromLayerId);
-	const iTo = sorted.findIndex((l) => l.id === toLayerId);
-	if (iFrom < 0 || iTo < 0) return 63; // 兜底 1.6mm
+	const iFrom = sorted.findIndex(l => l.id === fromLayerId);
+	const iTo = sorted.findIndex(l => l.id === toLayerId);
+	if (iFrom < 0 || iTo < 0)
+		return 63; // 兜底 1.6mm
 
 	const lo = Math.min(iFrom, iTo);
 	const hi = Math.max(iFrom, iTo);
@@ -158,7 +159,8 @@ function layerSpanThickness(
 	let total = 0;
 	for (let i = lo; i <= hi; i++) {
 		total += sorted[i].thicknessMil;
-		if (i < hi) total += sorted[i].dielectricBelowMil;
+		if (i < hi)
+			total += sorted[i].dielectricBelowMil;
 	}
 	return total > 0 ? total : 63;
 }
@@ -176,7 +178,8 @@ export async function solveMultiLayerIRDrop(
 	const tempC = options.tempC ?? 20;
 
 	const progress = async (stage: string, pct: number) => {
-		if (options.onProgress) await options.onProgress(stage, pct);
+		if (options.onProgress)
+			await options.onProgress(stage, pct);
 	};
 
 	const fail = (msg: string): MultiLayerResult => ({
@@ -184,9 +187,9 @@ export async function solveMultiLayerIRDrop(
 		error: msg,
 		net: options.net,
 		currentA,
-		resistanceOhm: NaN,
-		maxDropV: NaN,
-		dropPercent: NaN,
+		resistanceOhm: Number.NaN,
+		maxDropV: Number.NaN,
+		dropPercent: Number.NaN,
 		sources: [],
 		sinks: [],
 		layers: [],
@@ -211,10 +214,12 @@ export async function solveMultiLayerIRDrop(
 		// 自动选：该网络有铜的所有层
 		const layerSet = new Set<number>();
 		for (const p of snapshot.pours) {
-			if (p.net === options.net && p.hasFill) layerSet.add(p.layerId);
+			if (p.net === options.net && p.hasFill)
+				layerSet.add(p.layerId);
 		}
 		for (const t of snapshot.traces) {
-			if (t.net === options.net) layerSet.add(t.layerId);
+			if (t.net === options.net)
+				layerSet.add(t.layerId);
 		}
 		layers = [...layerSet].sort((a, b) => a - b);
 	}
@@ -235,7 +240,8 @@ export async function solveMultiLayerIRDrop(
 
 	for (const layerId of layers) {
 		const polys = extractCopperPolygons(snapshot, options.net, layerId, warnings);
-		if (polys.length === 0) continue;
+		if (polys.length === 0)
+			continue;
 
 		// 计算该层包围盒
 		let minX = Infinity;
@@ -244,13 +250,18 @@ export async function solveMultiLayerIRDrop(
 		let maxY = -Infinity;
 		for (const p of polys) {
 			for (const [x, y] of p.outer) {
-				if (x < minX) minX = x;
-				if (y < minY) minY = y;
-				if (x > maxX) maxX = x;
-				if (y > maxY) maxY = y;
+				if (x < minX)
+					minX = x;
+				if (y < minY)
+					minY = y;
+				if (x > maxX)
+					maxX = x;
+				if (y > maxY)
+					maxY = y;
 			}
 		}
-		if (!Number.isFinite(minX)) continue;
+		if (!Number.isFinite(minX))
+			continue;
 
 		const margin = gridMil * 2;
 		const bounds = {
@@ -260,7 +271,7 @@ export async function solveMultiLayerIRDrop(
 			maxY: maxY + margin,
 		};
 
-		const layerInfo = snapshot.copperLayers.find((l) => l.id === layerId);
+		const layerInfo = snapshot.copperLayers.find(l => l.id === layerId);
 		const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
 		layerNames.set(layerId, layerInfo?.name ?? `L${layerId}`);
 
@@ -275,7 +286,7 @@ export async function solveMultiLayerIRDrop(
 
 	const activeLayers = [...grids.keys()];
 	warnings.push(
-		`参与求解的层：${activeLayers.map((l) => `${l}(${layerNames.get(l)})`).join(', ')}`,
+		`参与求解的层：${activeLayers.map(l => `${l}(${layerNames.get(l)})`).join(', ')}`,
 	);
 
 	// ---- 3. 建立全局节点索引 ----
@@ -319,7 +330,7 @@ export async function solveMultiLayerIRDrop(
 	let skippedVias = 0;
 
 	// 收集该网络的过孔
-	const netVias = snapshot.vias.filter((v) => v.net === options.net);
+	const netVias = snapshot.vias.filter(v => v.net === options.net);
 
 	for (const via of netVias) {
 		// 盲埋孔层范围未知，跳过
@@ -334,12 +345,15 @@ export async function solveMultiLayerIRDrop(
 			const grid = grids.get(layerId)!;
 			const ix = Math.floor((via.x - grid.originX) / grid.gridMil);
 			const iy = Math.floor((via.y - grid.originY) / grid.gridMil);
-			if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) continue;
+			if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny)
+				continue;
 			const local = iy * grid.nx + ix;
-			if (grid.copper[local]) hitLayers.push(layerId);
+			if (grid.copper[local])
+				hitLayers.push(layerId);
 		}
 
-		if (hitLayers.length < 2) continue; // 只连到一层，不算层间连接
+		if (hitLayers.length < 2)
+			continue; // 只连到一层，不算层间连接
 
 		// 相邻层之间连一条过孔电阻
 		// （跨多层的通孔按逐对连接处理，物理上等价于多个并联的短过孔）
@@ -379,8 +393,9 @@ export async function solveMultiLayerIRDrop(
 	await progress('设置边界条件', 65);
 
 	// 复用 ir.ts 的自动选点逻辑：源离板中心最远，汇离源最远
-	const pads = snapshot.pads.filter((p) => p.net === options.net);
-	if (pads.length < 2) return fail(`网络 ${options.net} 焊盘少于 2 个`);
+	const pads = snapshot.pads.filter(p => p.net === options.net);
+	if (pads.length < 2)
+		return fail(`网络 ${options.net} 焊盘少于 2 个`);
 
 	const cxc = (snapshot.outline.bbox.minX + snapshot.outline.bbox.maxX) / 2;
 	const cyc = (snapshot.outline.bbox.minY + snapshot.outline.bbox.maxY) / 2;
@@ -431,7 +446,8 @@ export async function solveMultiLayerIRDrop(
 			}
 		}
 
-		if (result.length > 0) return result;
+		if (result.length > 0)
+			return result;
 
 		// 兜底：焊盘落在铜外，找最近的有铜节点
 		for (const layerId of activeLayers) {
@@ -451,9 +467,9 @@ export async function solveMultiLayerIRDrop(
 		return fail('源或汇焊盘无法映射到铜节点');
 	}
 	if (
-		srcNodes.length === 1 &&
-		sinkNodes.length === 1 &&
-		srcNodes[0] === sinkNodes[0]
+		srcNodes.length === 1
+		&& sinkNodes.length === 1
+		&& srcNodes[0] === sinkNodes[0]
 	) {
 		return fail('源和汇映射到了同一个节点（焊盘太近？）');
 	}
@@ -475,7 +491,7 @@ export async function solveMultiLayerIRDrop(
 
 	const { A: Af, b: bf } = applyDirichlet(A, b, fixed);
 
-	const result = await solvePCG(Af, bf, 30000, 1e-10, async (iter, residual) => {
+	const result = await solvePCG(Af, bf, 30000, 1e-10, async (iter, _residual) => {
 		await progress(
 			`求解中（${iter} 次迭代，${grids.size} 层 ${totalNodes} 节点）`,
 			75 + Math.min(20, iter / 200),
@@ -506,19 +522,27 @@ export async function solveMultiLayerIRDrop(
 		let copperNodes = 0;
 
 		for (let i = 0; i < nodeCount; i++) {
-			if (!grid.copper[i]) continue;
+			if (!grid.copper[i])
+				continue;
 			copperNodes++;
 			const v = result.x[off + i];
-			if (!Number.isFinite(v)) continue;
-			if (v > maxV) maxV = v;
-			if (v < minV) minV = v;
+			if (!Number.isFinite(v))
+				continue;
+			if (v > maxV)
+				maxV = v;
+			if (v < minV)
+				minV = v;
 		}
 
-		if (copperNodes === 0) continue;
-		if (!Number.isFinite(minV)) minV = 0;
+		if (copperNodes === 0)
+			continue;
+		if (!Number.isFinite(minV))
+			minV = 0;
 
-		if (maxV > globalMaxV) globalMaxV = maxV;
-		if (minV < globalMinV) globalMinV = minV;
+		if (maxV > globalMaxV)
+			globalMaxV = maxV;
+		if (minV < globalMinV)
+			globalMinV = minV;
 
 		layerSolutions.push({
 			layerId,
@@ -532,8 +556,8 @@ export async function solveMultiLayerIRDrop(
 
 	const maxDropV = globalMaxV;
 	const nominalV = estimateNominal(options.net);
-	const dropPercent = nominalV > 0 ? (maxDropV / nominalV) * 100 : NaN;
-	const resistanceOhm = currentA > 0 ? maxDropV / currentA : NaN;
+	const dropPercent = nominalV > 0 ? (maxDropV / nominalV) * 100 : Number.NaN;
+	const resistanceOhm = currentA > 0 ? maxDropV / currentA : Number.NaN;
 
 	return {
 		ok: true,
@@ -562,11 +586,17 @@ export async function solveMultiLayerIRDrop(
 /** 从网络名推断标称电压 */
 function estimateNominal(net: string): number {
 	const n = net.toUpperCase();
-	if (/3V3|3\.3V/.test(n)) return 3.3;
-	if (/5V|VBUS|VIN/.test(n)) return 5.0;
-	if (/1V8|1\.8V/.test(n)) return 1.8;
-	if (/2V8|2\.8V|LCD_VCC/.test(n)) return 2.8;
-	if (/VBAT/.test(n)) return 3.7;
-	if (/VLED/.test(n)) return 9.0;
+	if (/3V3|3\.3V/.test(n))
+		return 3.3;
+	if (/5V|VBUS|VIN/.test(n))
+		return 5.0;
+	if (/1V8|1\.8V/.test(n))
+		return 1.8;
+	if (/2V8|2\.8V|LCD_VCC/.test(n))
+		return 2.8;
+	if (/VBAT/.test(n))
+		return 3.7;
+	if (/VLED/.test(n))
+		return 9.0;
 	return 0;
 }

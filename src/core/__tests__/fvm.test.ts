@@ -15,16 +15,14 @@
  * 运行：npm run test
  */
 
-import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from '../types';
+import type { Grid, GridOptions } from '../fvm';
 import {
-	rasterize,
 	assembleEdges,
 	pointToNode,
-	nodesInRadius,
-	type Grid,
-	type GridOptions,
+	rasterize,
 } from '../fvm';
-import { LaplacianBuilder, solvePCG, applyDirichlet } from '../solver';
+import { applyDirichlet, LaplacianBuilder, solvePCG } from '../solver';
+import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from '../types';
 
 let passed = 0;
 let failed = 0;
@@ -33,7 +31,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -47,7 +46,8 @@ function assertClose(actual: number, expected: number, relTol: number, msg: stri
 			`  ✓ ${msg}`,
 			`\n      数值 ${actual.toPrecision(8)}  解析 ${expected.toPrecision(8)}  相对误差 ${(rel * 100).toExponential(2)}%`,
 		);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(
 			`  ✗ ${msg}`,
@@ -102,12 +102,14 @@ async function solveStripResistance(
 	for (let iy = 0; iy < grid.ny; iy++) {
 		const leftIdx = iy * grid.nx + 0;
 		const rightIdx = iy * grid.nx + (grid.nx - 1);
-		if (grid.copper[leftIdx]) srcNodes.push(leftIdx);
-		if (grid.copper[rightIdx]) sinkNodes.push(rightIdx);
+		if (grid.copper[leftIdx])
+			srcNodes.push(leftIdx);
+		if (grid.copper[rightIdx])
+			sinkNodes.push(rightIdx);
 	}
 
 	if (srcNodes.length === 0 || sinkNodes.length === 0) {
-		return { R: NaN, nodesUsed: 0, iterations: 0, converged: false };
+		return { R: Number.NaN, nodesUsed: 0, iterations: 0, converged: false };
 	}
 
 	const I = 1.0; // 1 A 总电流
@@ -144,7 +146,7 @@ async function solveStripResistance(
 		vSum += result.x[n];
 		vCount++;
 	}
-	const vDrop = vCount > 0 ? vSum / vCount : NaN;
+	const vDrop = vCount > 0 ? vSum / vCount : Number.NaN;
 
 	// R = ΔV / I
 	const R = vDrop / I;
@@ -158,7 +160,7 @@ async function solveStripResistance(
 }
 
 async function main(): Promise<void> {
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log('有限体积离散正确性验证');
 	console.log('='.repeat(70));
 
@@ -198,12 +200,12 @@ async function main(): Promise<void> {
 			const err = Math.abs(r.R - R_analytic) / R_analytic;
 			results.push({ grid: g, R: r.R, err, nodes: r.nodesUsed, iter: r.iterations });
 			console.log(
-				`    栅格 ${String(g).padStart(5)}mil | ` +
-					`节点 ${String(r.nodesUsed).padStart(6)} | ` +
-					`迭代 ${String(r.iterations).padStart(5)} | ` +
-					`R = ${r.R.toExponential(6)} | ` +
-					`误差 ${(err * 100).toFixed(3)}% | ` +
-					`${r.converged ? '收敛' : '未收敛'}`,
+				`    栅格 ${String(g).padStart(5)}mil | `
+				+ `节点 ${String(r.nodesUsed).padStart(6)} | `
+				+ `迭代 ${String(r.iterations).padStart(5)} | `
+				+ `R = ${r.R.toExponential(6)} | `
+				+ `误差 ${(err * 100).toFixed(3)}% | `
+				+ `${r.converged ? '收敛' : '未收敛'}`,
 			);
 		}
 		console.log('');
@@ -224,7 +226,7 @@ async function main(): Promise<void> {
 
 		// 全部收敛
 		assertTrue(
-			results.every((r) => r.iter > 0),
+			results.every(r => r.iter > 0),
 			'所有栅格都完成迭代',
 		);
 	}
@@ -342,10 +344,12 @@ async function main(): Promise<void> {
 		const union = (a: number, b: number) => {
 			const ra = find(a);
 			const rb = find(b);
-			if (ra !== rb) parent.set(ra, rb);
+			if (ra !== rb)
+				parent.set(ra, rb);
 		};
 		for (let i = 0; i < grid.nx * grid.ny; i++) {
-			if (grid.copper[i]) parent.set(i, i);
+			if (grid.copper[i])
+				parent.set(i, i);
 		}
 		for (const [i, j] of edges) union(i, j);
 
@@ -393,7 +397,7 @@ async function main(): Promise<void> {
 	}
 
 	// ------------------------------------------------------------
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(70));
 }

@@ -12,7 +12,7 @@
  *   即使仿真做不成，这一层也能直接用在下一块板子上。
  */
 
-import type { BoardSnapshot, PadInfo, ComponentInfo } from './types';
+import type { BoardSnapshot, ComponentInfo, PadInfo } from './types';
 
 /** 问题严重度 */
 export type Severity = 'error' | 'warning' | 'info';
@@ -49,16 +49,30 @@ export interface DiagnosticReport {
 
 /** 电源网络的识别关键词（网络名匹配） */
 const POWER_NET_PATTERNS = [
-	/^3V3$/i, /^3\.3V/i, /^VCC$/i, /^VDD$/i, /^VBAT$/i, /^VBUS$/i,
-	/^VIN/i, /^5V/i, /^1V8/i, /^1\.8V/i, /^2V8/i, /^VLED/i,
-	/^LCD_VCC$/i, /^AVDD/i, /^DVDD/i,
+	/^3V3$/i,
+	/^3\.3V/i,
+	/^VCC$/i,
+	/^VDD$/i,
+	/^VBAT$/i,
+	/^VBUS$/i,
+	/^VIN/i,
+	/^5V/i,
+	/^1V8/i,
+	/^1\.8V/i,
+	/^2V8/i,
+	/^VLED/i,
+	/^LCD_VCC$/i,
+	/^AVDD/i,
+	/^DVDD/i,
 ];
 
 /** 判断是否电源网络 */
 export function isPowerNet(net: string): boolean {
-	if (!net) return false;
-	if (/^GND$/i.test(net) || /^AGND$/i.test(net) || /^DGND$/i.test(net)) return true;
-	return POWER_NET_PATTERNS.some((p) => p.test(net));
+	if (!net)
+		return false;
+	if (/^GND$/i.test(net) || /^AGND$/i.test(net) || /^DGND$/i.test(net))
+		return true;
+	return POWER_NET_PATTERNS.some(p => p.test(net));
 }
 
 /** 判断是否地网络 */
@@ -81,11 +95,13 @@ export function extractCapacitanceNF(comp: ComponentInfo): number | null {
 		}
 	}
 	// name 里也可能带（如 "CL10B104KB8NNNC" 这种料号，104 = 100nF）
-	if (comp.name) candidates.push(comp.name);
+	if (comp.name)
+		candidates.push(comp.name);
 
 	for (const s of candidates) {
 		const parsed = parseCapValue(s);
-		if (parsed !== null) return parsed;
+		if (parsed !== null)
+			return parsed;
 	}
 	return null;
 }
@@ -111,11 +127,16 @@ export function parseCapValue(s: string): number | null {
 	if (m) {
 		const v = Number.parseFloat(m[1]);
 		const unit = m[2];
-		if (!Number.isFinite(v)) return null;
-		if (unit === 'PF') return v / 1000;
-		if (unit === 'NF') return v;
-		if (unit === 'UF') return v * 1000;
-		if (unit === 'MF') return v * 1e6;
+		if (!Number.isFinite(v))
+			return null;
+		if (unit === 'PF')
+			return v / 1000;
+		if (unit === 'NF')
+			return v;
+		if (unit === 'UF')
+			return v * 1000;
+		if (unit === 'MF')
+			return v * 1e6;
 	}
 
 	// 贴片陶瓷电容的三位编码：104 = 10×10^4 pF = 100nF
@@ -123,7 +144,7 @@ export function parseCapValue(s: string): number | null {
 	if (m) {
 		const base = Number.parseInt(m[1], 10);
 		const mult = Number.parseInt(m[2], 10);
-		return (base * Math.pow(10, mult)) / 1000;
+		return (base * 10 ** mult) / 1000;
 	}
 	return null;
 }
@@ -144,35 +165,39 @@ export function checkDecapDistance(s: BoardSnapshot): Finding[] {
 	const DECAP_LIMIT_MIL = 100;
 
 	// 找出所有电容（位号 C 开头）
-	const caps = s.components.filter((c) => /^C\d+$/i.test(c.designator));
-	if (caps.length === 0) return findings;
+	const caps = s.components.filter(c => /^C\d+$/i.test(c.designator));
+	if (caps.length === 0)
+		return findings;
 
 	// 建立焊盘索引：按器件位号分组
 	const padsByDes = new Map<string, PadInfo[]>();
 	for (const p of s.pads) {
-		if (!p.componentDesignator) continue;
+		if (!p.componentDesignator)
+			continue;
 		const arr = padsByDes.get(p.componentDesignator) ?? [];
 		arr.push(p);
 		padsByDes.set(p.componentDesignator, arr);
 	}
 
 	// 找出所有 IC（位号 U 开头）
-	const ics = s.components.filter((c) => /^U\d+/i.test(c.designator));
+	const ics = s.components.filter(c => /^U\d+/i.test(c.designator));
 
 	for (const cap of caps) {
 		const capNets = new Set(
 			(padsByDes.get(cap.designator) ?? [])
-				.map((p) => p.net)
+				.map(p => p.net)
 				.filter((n): n is string => !!n),
 		);
 		// 必须是"一端接电源 + 一端接地"才算去耦电容
-		const powerNets = [...capNets].filter((n) => isPowerNet(n) && !isGroundNet(n));
-		const hasGround = [...capNets].some((n) => isGroundNet(n));
-		if (powerNets.length === 0 || !hasGround) continue;
+		const powerNets = [...capNets].filter(n => isPowerNet(n) && !isGroundNet(n));
+		const hasGround = [...capNets].some(n => isGroundNet(n));
+		if (powerNets.length === 0 || !hasGround)
+			continue;
 
 		const targetNet = powerNets[0];
-		const capPads = (padsByDes.get(cap.designator) ?? []).filter((p) => p.net === targetNet);
-		if (capPads.length === 0) continue;
+		const capPads = (padsByDes.get(cap.designator) ?? []).filter(p => p.net === targetNet);
+		if (capPads.length === 0)
+			continue;
 
 		// 找最近的、同电源网络的 IC 焊盘
 		let best = Number.POSITIVE_INFINITY;
@@ -181,7 +206,8 @@ export function checkDecapDistance(s: BoardSnapshot): Finding[] {
 
 		for (const ic of ics) {
 			for (const p of padsByDes.get(ic.designator) ?? []) {
-				if (p.net !== targetNet) continue;
+				if (p.net !== targetNet)
+					continue;
 				for (const cp of capPads) {
 					const d = Math.hypot(p.x - cp.x, p.y - cp.y);
 					if (d < best) {
@@ -193,7 +219,8 @@ export function checkDecapDistance(s: BoardSnapshot): Finding[] {
 			}
 		}
 
-		if (!Number.isFinite(best) || !bestIc) continue;
+		if (!Number.isFinite(best) || !bestIc)
+			continue;
 
 		// 大容量储能电容放宽到 150mil（它主要滤低频纹波，对位置不那么敏感）
 		const capNf = extractCapacitanceNF(cap);
@@ -206,9 +233,9 @@ export function checkDecapDistance(s: BoardSnapshot): Finding[] {
 				severity: sev,
 				title: `${cap.designator} 距 ${bestIc} 的 ${targetNet} 脚 ${best.toFixed(0)}mil`,
 				detail:
-					`去耦电容应紧贴 IC 电源脚（≤${limit}mil）。` +
-					`当前 ${best.toFixed(0)}mil，寄生电感约 ${((best / 100) * 1.75).toFixed(1)}nH，` +
-					`高频去耦效果按比例削弱。DRC 不检查这一项。`,
+					`去耦电容应紧贴 IC 电源脚（≤${limit}mil）。`
+					+ `当前 ${best.toFixed(0)}mil，寄生电感约 ${((best / 100) * 1.75).toFixed(1)}nH，`
+					+ `高频去耦效果按比例削弱。DRC 不检查这一项。`,
 				fix: `把 ${cap.designator} 挪到 ${bestIc} 的 ${targetNet} 脚旁，距离 ≤${limit}mil`,
 				targets: [cap.designator, bestIc],
 				position: bestPad ? { x: bestPad.x, y: bestPad.y } : undefined,
@@ -231,15 +258,16 @@ export function checkDecapDistance(s: BoardSnapshot): Finding[] {
 export function checkPourFilled(s: BoardSnapshot): Finding[] {
 	const findings: Finding[] = [];
 	for (const pour of s.pours) {
-		if (pour.hasFill) continue;
+		if (pour.hasFill)
+			continue;
 		findings.push({
 			ruleId: 'pour-not-filled',
 			severity: 'error',
 			title: `铺铜「${pour.pourName || pour.net}」有边框但无实铜`,
 			detail:
-				`铺铜对象存在（net=${pour.net}, layer=${pour.layerId}），但读取不到任何填充几何。` +
-				`常见原因：孤立铜（没有任何过孔/走线与之相连）被引擎静默丢弃。` +
-				`此时命令会返回 verified:true，但 poured 为 false。`,
+				`铺铜对象存在（net=${pour.net}, layer=${pour.layerId}），但读取不到任何填充几何。`
+				+ `常见原因：孤立铜（没有任何过孔/走线与之相连）被引擎静默丢弃。`
+				+ `此时命令会返回 verified:true，但 poured 为 false。`,
 			fix: '在该网络附近打 1~2 个缝合孔，然后重建铺铜（rebuildCopperRegion）',
 			targets: [pour.net],
 			measured: '0 个填充区域',
@@ -262,33 +290,38 @@ export function checkPowerPoured(s: BoardSnapshot): Finding[] {
 	// 统计每个网络的焊盘数
 	const netPads = new Map<string, number>();
 	for (const p of s.pads) {
-		if (!p.net) continue;
+		if (!p.net)
+			continue;
 		netPads.set(p.net, (netPads.get(p.net) ?? 0) + 1);
 	}
 
 	// 有铺铜的网络
-	const pouredNets = new Set(s.pours.filter((p) => p.hasFill).map((p) => p.net));
+	const pouredNets = new Set(s.pours.filter(p => p.hasFill).map(p => p.net));
 
 	for (const [net, count] of netPads) {
-		if (count < 2) continue;           // 单点网络不需要铺铜
-		if (!isPowerNet(net)) continue;     // 只看电源/地
-		if (pouredNets.has(net)) continue;  // 已有铺铜
+		if (count < 2)
+			continue; // 单点网络不需要铺铜
+		if (!isPowerNet(net))
+			continue; // 只看电源/地
+		if (pouredNets.has(net))
+			continue; // 已有铺铜
 
 		// 统计该网络走线总量，判断是不是真的靠细线在跑
 		const traceLen = s.traces
-			.filter((t) => t.net === net)
+			.filter(t => t.net === net)
 			.reduce((sum, t) => sum + t.trueLengthMil, 0);
 
-		if (traceLen < 50) continue; // 走线很短，可能只是焊盘相邻
+		if (traceLen < 50)
+			continue; // 走线很短，可能只是焊盘相邻
 
 		findings.push({
 			ruleId: 'power-not-poured',
 			severity: isGroundNet(net) ? 'warning' : 'info',
 			title: `${net} 有 ${count} 个焊盘但无铺铜`,
 			detail:
-				`电源/地网络建议用铜皮承载而不是细走线。` +
-				`当前 ${net} 完全靠 ${traceLen.toFixed(0)}mil 走线连接，` +
-				`载流能力和压降都会受影响。`,
+				`电源/地网络建议用铜皮承载而不是细走线。`
+				+ `当前 ${net} 完全靠 ${traceLen.toFixed(0)}mil 走线连接，`
+				+ `载流能力和压降都会受影响。`,
 			fix: `给 ${net} 铺铜（内层铺平面，或表层铺铜）`,
 			targets: [net],
 			measured: `走线 ${traceLen.toFixed(0)}mil`,
@@ -317,17 +350,18 @@ export function checkLayerPourConflict(s: BoardSnapshot): Finding[] {
 	}
 
 	for (const [layerId, netMap] of byLayer) {
-		if (netMap.size <= 1) continue;
+		if (netMap.size <= 1)
+			continue;
 		const nets = [...netMap.keys()];
 		findings.push({
 			ruleId: 'layer-pour-conflict',
 			severity: 'error',
 			title: `层 ${layerId} 上有 ${netMap.size} 个不同网络的铺铜`,
 			detail:
-				`同一层放多个不同网络的铺铜，它们会互相避让。` +
-				`后建的那个会被切碎，甚至完全无法填充（poured:false）。` +
-				`涉及的网络：${nets.join(', ')}。` +
-				`注意 EasyEDA 层 ID 不等于物理层序（L15~L18 是内层，L18 是第 5 层不是底层）。`,
+				`同一层放多个不同网络的铺铜，它们会互相避让。`
+				+ `后建的那个会被切碎，甚至完全无法填充（poured:false）。`
+				+ `涉及的网络：${nets.join(', ')}。`
+				+ `注意 EasyEDA 层 ID 不等于物理层序（L15~L18 是内层，L18 是第 5 层不是底层）。`,
 			fix: '每个电源网络独占一层，把冲突的铺铜移到其它层',
 			targets: nets,
 			measured: `${netMap.size} 个网络共层`,
@@ -353,10 +387,12 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 	// 只检查电源网络（信号网络通常靠走线，割裂是布线未完成的正常状态）
 	const powerNets = new Set<string>();
 	for (const p of s.pads) {
-		if (p.net && isPowerNet(p.net)) powerNets.add(p.net);
+		if (p.net && isPowerNet(p.net))
+			powerNets.add(p.net);
 	}
 	for (const p of s.pours) {
-		if (p.net && isPowerNet(p.net)) powerNets.add(p.net);
+		if (p.net && isPowerNet(p.net))
+			powerNets.add(p.net);
 	}
 
 	// 端点量化，避免浮点误差导致本该重合的点没合并
@@ -376,11 +412,13 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 		const nodes: Node[] = [];
 
 		for (const p of s.pads) {
-			if (p.net !== net) continue;
+			if (p.net !== net)
+				continue;
 			nodes.push({ kind: 'pad', key: `pad:${p.id}`, x: p.x, y: p.y, layerId: p.layerId });
 		}
 		for (const t of s.traces) {
-			if (t.net !== net) continue;
+			if (t.net !== net)
+				continue;
 			nodes.push({
 				kind: 'trace',
 				key: `tr:${t.id}`,
@@ -392,11 +430,12 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 			});
 		}
 		for (const v of s.vias) {
-			if (v.net !== net) continue;
+			if (v.net !== net)
+				continue;
 			nodes.push({ kind: 'via', key: `via:${v.id}`, x: v.x, y: v.y, layerId: -1 });
 		}
 
-		const hasPouredPlane = s.pours.some((p) => p.net === net && p.hasFill);
+		const hasPouredPlane = s.pours.some(p => p.net === net && p.hasFill);
 		if (hasPouredPlane) {
 			// 有实铜平面时，铺铜本身把所有同层对象连起来了，
 			// 严格判定需要栅格化，这里只做"是否至少有一个连接链"的粗检，
@@ -404,7 +443,8 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 			continue;
 		}
 
-		if (nodes.length < 2) continue;
+		if (nodes.length < 2)
+			continue;
 
 		// 并查集
 		const parent = new Map<number, number>();
@@ -421,7 +461,8 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 		const union = (a: number, b: number) => {
 			const ra = find(a);
 			const rb = find(b);
-			if (ra !== rb) parent.set(ra, rb);
+			if (ra !== rb)
+				parent.set(ra, rb);
 		};
 		for (let i = 0; i < nodes.length; i++) parent.set(i, i);
 
@@ -442,29 +483,34 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 					// 过孔连到焊盘中心 / 走线端点
 					if (other.kind === 'pad') {
 						connected = samePoint(via.x, via.y, other.x, other.y);
-					} else if (other.kind === 'trace') {
-						connected =
-							samePoint(via.x, via.y, other.x, other.y) ||
-							samePoint(via.x, via.y, other.x2!, other.y2!);
 					}
-				} else if (a.layerId === b.layerId) {
+					else if (other.kind === 'trace') {
+						connected
+							= samePoint(via.x, via.y, other.x, other.y)
+								|| samePoint(via.x, via.y, other.x2!, other.y2!);
+					}
+				}
+				else if (a.layerId === b.layerId) {
 					// 同层：走线端点对焊盘中心 / 走线端点
 					if (a.kind === 'trace' && b.kind === 'pad') {
-						connected =
-							samePoint(a.x, a.y, b.x, b.y) || samePoint(a.x2!, a.y2!, b.x, b.y);
-					} else if (a.kind === 'pad' && b.kind === 'trace') {
-						connected =
-							samePoint(b.x, b.y, a.x, a.y) || samePoint(b.x2!, b.y2!, a.x, a.y);
-					} else if (a.kind === 'trace' && b.kind === 'trace') {
-						connected =
-							samePoint(a.x, a.y, b.x, b.y) ||
-							samePoint(a.x, a.y, b.x2!, b.y2!) ||
-							samePoint(a.x2!, a.y2!, b.x, b.y) ||
-							samePoint(a.x2!, a.y2!, b.x2!, b.y2!);
+						connected
+							= samePoint(a.x, a.y, b.x, b.y) || samePoint(a.x2!, a.y2!, b.x, b.y);
+					}
+					else if (a.kind === 'pad' && b.kind === 'trace') {
+						connected
+							= samePoint(b.x, b.y, a.x, a.y) || samePoint(b.x2!, b.y2!, a.x, a.y);
+					}
+					else if (a.kind === 'trace' && b.kind === 'trace') {
+						connected
+							= samePoint(a.x, a.y, b.x, b.y)
+								|| samePoint(a.x, a.y, b.x2!, b.y2!)
+								|| samePoint(a.x2!, a.y2!, b.x, b.y)
+								|| samePoint(a.x2!, a.y2!, b.x2!, b.y2!);
 					}
 				}
 
-				if (connected) union(i, j);
+				if (connected)
+					union(i, j);
 			}
 		}
 
@@ -491,10 +537,10 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 				severity: 'error',
 				title: `${net} 被分割成 ${roots.size} 个不连通的铜块`,
 				detail:
-					`该网络有 ${nodes.length} 个铜对象（焊盘/走线/过孔），` +
-					`按几何接触判断形成 ${roots.size} 个独立连通块。` +
-					`DRC 按规则检查，不做几何连通性证明，因此可能显示全绿。` +
-					(lonely.length > 0 ? `完全孤立的焊盘：${lonely.slice(0, 6).join(', ')}` : ''),
+					`该网络有 ${nodes.length} 个铜对象（焊盘/走线/过孔），`
+					+ `按几何接触判断形成 ${roots.size} 个独立连通块。`
+					+ `DRC 按规则检查，不做几何连通性证明，因此可能显示全绿。${
+						lonely.length > 0 ? `完全孤立的焊盘：${lonely.slice(0, 6).join(', ')}` : ''}`,
 				fix: '补走线或打过孔，把割裂的铜块连接起来',
 				targets: [net],
 				measured: `${roots.size} 个连通块`,
@@ -525,7 +571,8 @@ export function runDiagnostics(s: BoardSnapshot): DiagnosticReport {
 	for (const [name, fn] of checks) {
 		try {
 			findings.push(...fn(s));
-		} catch (e) {
+		}
+		catch (e) {
 			findings.push({
 				ruleId: name,
 				severity: 'info',
@@ -544,9 +591,9 @@ export function runDiagnostics(s: BoardSnapshot): DiagnosticReport {
 	return {
 		findings,
 		counts: {
-			error: findings.filter((f) => f.severity === 'error').length,
-			warning: findings.filter((f) => f.severity === 'warning').length,
-			info: findings.filter((f) => f.severity === 'info').length,
+			error: findings.filter(f => f.severity === 'error').length,
+			warning: findings.filter(f => f.severity === 'warning').length,
+			info: findings.filter(f => f.severity === 'info').length,
 		},
 		durationMs: Date.now() - t0,
 	};

@@ -10,24 +10,29 @@
  * 入口只做编排，算法都在 core/ 下（不依赖 eda 对象，可单测）。
  */
 
-import extensionConfig from '../extension.json' with { type: 'json' };
-import { captureBoard } from './core/snapshot';
-import {
-	runDiagnostics,
-	isPowerNet,
-	isGroundNet,
-	type DiagnosticReport,
-	type Severity,
-} from './core/diagnostics';
-import { solveIRDrop, type IRSolveResult } from './core/ir';
-import { solveMultiLayerIRDrop, type MultiLayerResult } from './core/multi-ir';
-import { buildHeatmapPayload, buildCurrentHeatmapPayload, type HeatmapPayload } from './core/heatmap';
-import { computeCurrentDensity, estimateTemperatureRise, type CurrentDensityResult } from './core/current';
-import { computeCurrentBudget, formatCurrentBudget } from './core/current-budget';
-import { serializeSnapshot } from './core/snapshot-io';
-import { yieldToEventLoop, safeDelay } from './core/async-util';
-import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
+import type { CurrentDensityResult } from './core/current';
+import type { DiagnosticReport, Severity } from './core/diagnostics';
+import type { HeatmapPayload } from './core/heatmap';
+import type { IRSolveResult } from './core/ir';
+import type { MultiLayerResult } from './core/multi-ir';
 import type { BoardSnapshot } from './core/types';
+import extensionConfig from '../extension.json' with { type: 'json' };
+import { safeDelay, yieldToEventLoop } from './core/async-util';
+import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
+import { computeCurrentDensity, estimateTemperatureRise } from './core/current';
+import { computeCurrentBudget, formatCurrentBudget } from './core/current-budget';
+import {
+
+	isGroundNet,
+	isPowerNet,
+	runDiagnostics,
+
+} from './core/diagnostics';
+import { buildCurrentHeatmapPayload, buildHeatmapPayload } from './core/heatmap';
+import { solveIRDrop } from './core/ir';
+import { solveMultiLayerIRDrop } from './core/multi-ir';
+import { captureBoard } from './core/snapshot';
+import { serializeSnapshot } from './core/snapshot-io';
 
 /** 缓存最近一次快照，避免重复读取（读一遍板子约 400ms） */
 // cachedSnapshot / cachedReport 已迁移到 getState()（globalThis）
@@ -38,10 +43,10 @@ export function activate(_status?: string, _arg?: string): void {
 
 export function about(): void {
 	eda.sys_Dialog.showInformationMessage(
-		`Copper Physics v${extensionConfig.version}\n\n` +
-			`在编辑器内分析 PCB 铜箔的电学行为。\n\n` +
-			`L1 诊断：去耦距离 / 铺铜填充 / 层冲突 / 网络割裂\n` +
-			`L2 仿真：IR Drop / 电流密度 / 回流路径`,
+		`Copper Physics v${extensionConfig.version}\n\n`
+		+ `在编辑器内分析 PCB 铜箔的电学行为。\n\n`
+		+ `L1 诊断：去耦距离 / 铺铜填充 / 层冲突 / 网络割裂\n`
+		+ `L2 仿真：IR Drop / 电流密度 / 回流路径`,
 		'关于 Copper Physics',
 	);
 }
@@ -50,7 +55,8 @@ export function about(): void {
 function progress(pct: number, text: string): void {
 	try {
 		eda.sys_LoadingAndProgressBar?.showProgressBar?.(pct, text);
-	} catch {
+	}
+	catch {
 		/* 进度条不可用不影响主流程 */
 	}
 }
@@ -77,7 +83,8 @@ function progress(pct: number, text: string): void {
 function hideProgress(): void {
 	try {
 		eda.sys_LoadingAndProgressBar?.destroyProgressBar?.();
-	} catch {
+	}
+	catch {
 		/* 忽略 */
 	}
 }
@@ -93,7 +100,8 @@ function hideProgress(): void {
 function beginOperation(): void {
 	try {
 		eda.sys_LoadingAndProgressBar?.destroyProgressBar?.();
-	} catch {
+	}
+	catch {
 		/* 忽略 */
 	}
 }
@@ -128,7 +136,8 @@ export async function quickScan(): Promise<void> {
 
 		hideProgress();
 		eda.sys_Dialog.showInformationMessage(text, 'Copper Physics · 诊断报告');
-	} catch (e) {
+	}
+	catch (e) {
 		hideProgress();
 		console.error('[CopperPhysics] quickScan 异常:', e);
 		eda.sys_Dialog.showInformationMessage(
@@ -154,7 +163,7 @@ export async function diagnosticScan(): Promise<void> {
 	};
 
 	/** 带超时的执行，超时返回 TIMEOUT 标记 */
-	const step = async <T>(name: string, fn: () => Promise<T>, ms = 10000): Promise<T | 'TIMEOUT' | 'ERROR'> => {
+	const step = async <T>(name: string, fn: () => Promise<T>): Promise<T | 'ERROR'> => {
 		const s = Date.now();
 		progress(0, `诊断：${name}`);
 		try {
@@ -164,7 +173,8 @@ export async function diagnosticScan(): Promise<void> {
 			const r = await fn();
 			say(`${name}: ${r === 'TIMEOUT' ? `超时 ${Date.now() - s}ms` : `完成 ${Date.now() - s}ms`}`);
 			return r;
-		} catch (e) {
+		}
+		catch (e) {
 			say(`${name}: 异常 ${Date.now() - s}ms - ${String(e)}`);
 			return 'ERROR';
 		}
@@ -198,7 +208,7 @@ export async function diagnosticScan(): Promise<void> {
 			const l = await eda.pcb_PrimitiveLine.getAll();
 			say(`  走线 ${(l as any)?.length ?? 0} 条`);
 			return l;
-		}, 15000);
+		});
 
 		// 5. 过孔
 		await step('过孔', async () => {
@@ -227,7 +237,6 @@ export async function diagnosticScan(): Promise<void> {
 				say(`  焊盘 ${total} 个`);
 				return total;
 			},
-			20000,
 		);
 
 		// 8. 铺铜
@@ -256,7 +265,6 @@ export async function diagnosticScan(): Promise<void> {
 				say(`  fills=${fills} rings=${rings}`);
 				return { fills, rings };
 			},
-			20000,
 		);
 
 		// 10. findPrimitives
@@ -274,7 +282,8 @@ export async function diagnosticScan(): Promise<void> {
 			`诊断完成（${Date.now() - t0}ms）\n\n${log.join('\n')}`,
 			'Copper Physics · 诊断结果',
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		hideProgress();
 		eda.sys_Dialog.showInformationMessage(
 			`诊断中断：${String(e)}\n\n已完成的步骤：\n${log.join('\n')}`,
@@ -340,18 +349,22 @@ export async function minimalScan(): Promise<void> {
 		const GND = /GND/i;
 		const caps = new Set<string>();
 		for (const p of pads) {
-			if (/^C\d+$/i.test(p.des)) caps.add(p.des);
+			if (/^C\d+$/i.test(p.des))
+				caps.add(p.des);
 		}
 		let decapFindings = 0;
 		for (const capDes of caps) {
-			const capPads = pads.filter((p) => p.des === capDes);
-			const pwr = capPads.find((p) => p.net && POWER.test(p.net) && !GND.test(p.net));
-			if (!pwr) continue;
+			const capPads = pads.filter(p => p.des === capDes);
+			const pwr = capPads.find(p => p.net && POWER.test(p.net) && !GND.test(p.net));
+			if (!pwr)
+				continue;
 			let nearest = Infinity;
 			let nearestIc = '';
 			for (const p of pads) {
-				if (p.des === capDes) continue;
-				if (p.net !== pwr.net) continue;
+				if (p.des === capDes)
+					continue;
+				if (p.net !== pwr.net)
+					continue;
 				const d = Math.hypot(p.x - pwr.x, p.y - pwr.y);
 				if (d < nearest) {
 					nearest = d;
@@ -366,13 +379,14 @@ export async function minimalScan(): Promise<void> {
 		say(`去耦超标 ${decapFindings} 条`);
 
 		eda.sys_Dialog.showInformationMessage(
-			`最简扫描完成（${Date.now() - t0}ms）\n\n` +
-				`器件 ${(comps as any[])?.length ?? 0} / 焊盘 ${padCount} / 走线 ${(lines as any[])?.length ?? 0} / 过孔 ${(vias as any[])?.length ?? 0} / 铺铜 ${(pours as any[])?.length ?? 0}\n` +
-				`去耦超标 ${decapFindings} 条\n\n` +
-				log.join('\n'),
+			`最简扫描完成（${Date.now() - t0}ms）\n\n`
+			+ `器件 ${(comps as any[])?.length ?? 0} / 焊盘 ${padCount} / 走线 ${(lines as any[])?.length ?? 0} / 过孔 ${(vias as any[])?.length ?? 0} / 铺铜 ${(pours as any[])?.length ?? 0}\n`
+			+ `去耦超标 ${decapFindings} 条\n\n${
+				log.join('\n')}`,
 			'Copper Physics · 最简扫描',
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		hideProgress();
 		eda.sys_Dialog.showInformationMessage(
 			`最简扫描失败：${String(e)}\n\n${log.join('\n')}`,
@@ -398,7 +412,8 @@ export async function showCurrentBudget(): Promise<void> {
 	beginOperation();
 
 	const { snapshot } = await ensureAnalyzed();
-	if (!snapshot) return;
+	if (!snapshot)
+		return;
 
 	hideProgress();
 
@@ -411,16 +426,17 @@ export async function showCurrentBudget(): Promise<void> {
 		const nets = [...budget.byNet.entries()].sort((a, b) => b[1] - a[1]);
 		if (nets.length > 0) {
 			const [topNet, topMA] = nets[0];
-			extra =
-				`\n\n最大负载网络：${topNet} = ${(topMA / 1000).toFixed(3)} A\n` +
-				`可以直接用这个值跑 IR Drop（③ 或 ④ 菜单）。`;
+			extra
+				= `\n\n最大负载网络：${topNet} = ${(topMA / 1000).toFixed(3)} A\n`
+					+ `可以直接用这个值跑 IR Drop（③ 或 ④ 菜单）。`;
 		}
 
 		eda.sys_Dialog.showInformationMessage(
 			`${text}${extra}`,
 			'Copper Physics · 电流预算',
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(
 			`电流预算计算失败：${String(e)}`,
 			'错误',
@@ -429,13 +445,15 @@ export async function showCurrentBudget(): Promise<void> {
 }
 
 /**
- * 只取严重问题 */
+ * 只取严重问题
+ */
 export async function showErrorsOnly(): Promise<void> {
 	beginOperation();
 	const { snapshot, report } = await ensureAnalyzed();
-	if (!snapshot || !report) return;
+	if (!snapshot || !report)
+		return;
 
-	const errors = report.findings.filter((f) => f.severity === 'error');
+	const errors = report.findings.filter(f => f.severity === 'error');
 	if (errors.length === 0) {
 		eda.sys_Dialog.showInformationMessage(
 			`✓ 没有发现 ERROR 级问题。\n\n（共 ${report.findings.length} 条提示）`,
@@ -474,11 +492,13 @@ export async function jumpToFindings(): Promise<void> {
 			false,
 			(value: string) => {
 				const idx = options.indexOf(value);
-				if (idx < 0) return;
+				if (idx < 0)
+					return;
 				const f = report.findings[idx];
 				if (f.position) {
 					eda.pcb_Document.navigateToCoordinates?.(f.position.x, f.position.y);
-				} else {
+				}
+				else {
 					eda.sys_Dialog.showInformationMessage(
 						`这条问题没有具体坐标（涉及对象：${f.targets.join(', ')}）。\n\n可用「扫描当前板」看完整说明。`,
 						'无坐标',
@@ -486,7 +506,8 @@ export async function jumpToFindings(): Promise<void> {
 				}
 			},
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`定位功能不可用：${String(e)}`, '提示');
 	}
 }
@@ -495,7 +516,8 @@ export async function jumpToFindings(): Promise<void> {
 export async function exportReport(): Promise<void> {
 	beginOperation();
 	const { snapshot, report } = await ensureAnalyzed();
-	if (!snapshot || !report) return;
+	if (!snapshot || !report)
+		return;
 
 	try {
 		const md = buildMarkdownReport(snapshot, report);
@@ -511,13 +533,15 @@ export async function exportReport(): Promise<void> {
 		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
 		if (ok) {
 			eda.sys_Dialog.showInformationMessage(`报告已导出到：\n${docPath}`, '导出成功');
-		} else {
+		}
+		else {
 			eda.sys_Dialog.showInformationMessage(
 				`导出失败（可能已存在同名文件，请重试）`,
 				'导出失败',
 			);
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
 	}
 }
@@ -536,7 +560,8 @@ export async function exportSnapshot(): Promise<void> {
 	beginOperation();
 
 	const { snapshot } = await ensureAnalyzed();
-	if (!snapshot) return;
+	if (!snapshot)
+		return;
 
 	hideProgress();
 
@@ -550,12 +575,14 @@ export async function exportSnapshot(): Promise<void> {
 			'完整（含铺铜几何，可跑 IR Drop）',
 			false,
 			(choice: string) => {
-				if (!choice || typeof choice !== 'string') return;
+				if (!choice || typeof choice !== 'string')
+					return;
 
 				void safeDelay(60).then(() => doExportSnapshot(snapshot, choice.startsWith('精简')));
 			},
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
 	}
 }
@@ -579,22 +606,24 @@ async function doExportSnapshot(snapshot: BoardSnapshot, compact: boolean): Prom
 
 		if (ok) {
 			eda.sys_Dialog.showInformationMessage(
-				`快照已导出（${sizeKB}KB）\n\n` +
-					`路径：${docPath}\n` +
-					`文件名：${name}\n\n` +
-					`用 CLI 分析：\n` +
-					`  node build/cli.mjs analyze "${docPath}/${name}"\n` +
-					`  node build/cli.mjs ir "${docPath}/${name}" -n 3V3 -i 0.5\n\n` +
-					`也可以把这个文件发给别人复现问题。`,
+				`快照已导出（${sizeKB}KB）\n\n`
+				+ `路径：${docPath}\n`
+				+ `文件名：${name}\n\n`
+				+ `用 CLI 分析：\n`
+				+ `  node build/cli.mjs analyze "${docPath}/${name}"\n`
+				+ `  node build/cli.mjs ir "${docPath}/${name}" -n 3V3 -i 0.5\n\n`
+				+ `也可以把这个文件发给别人复现问题。`,
 				'导出成功',
 			);
-		} else {
+		}
+		else {
 			eda.sys_Dialog.showInformationMessage(
 				'导出失败（可能已存在同名文件，请重试）',
 				'导出失败',
 			);
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
 	}
 }
@@ -611,7 +640,8 @@ export async function openPhysicsPanel(): Promise<void> {
 		eda.sys_IFrame.openIFrame('/iframe/index.html', 900, 640, 'copperPhysicsPanel', {
 			title: 'Copper Physics',
 		});
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(
 			`打开面板失败：${String(e)}\n\n可先用「快速扫描」完成同样的事。`,
 			'提示',
@@ -627,9 +657,9 @@ async function ensureAnalyzed(): Promise<{
 	// 缓存 5 分钟内有效
 	const FRESH_MS = 5 * 60 * 1000;
 	if (
-		getState().snapshot &&
-		getState().report &&
-		Date.now() - getState().snapshot!.timestamp < FRESH_MS
+		getState().snapshot
+		&& getState().report
+		&& Date.now() - getState().snapshot!.timestamp < FRESH_MS
 	) {
 		// ★ 缓存命中也要清进度条：
 		//   如果上一次操作留下了遮罩，这里不清就会一直挡着对话框。
@@ -646,11 +676,13 @@ async function ensureAnalyzed(): Promise<{
 		getState().snapshot = snapshot;
 		getState().report = report;
 		return { snapshot, report };
-	} catch (e) {
+	}
+	catch (e) {
 		hideProgress();
 		eda.sys_Dialog.showInformationMessage(`分析失败：${String(e)}`, '错误');
 		return { snapshot: null, report: null };
-	} finally {
+	}
+	finally {
 		// ★ 无论成功失败，都保证进度条被销毁。
 		//   进度条是全局单例，残留的遮罩会让后续所有对话框都点不动。
 		hideProgress();
@@ -671,7 +703,8 @@ export async function analyzeIRDrop(): Promise<void> {
 	beginOperation();
 	// 1. 先拿到板数据
 	const { snapshot } = await ensureAnalyzed();
-	if (!snapshot) return;
+	if (!snapshot)
+		return;
 
 	// ★ 关键：弹对话框之前必须确保进度条遮罩已销毁
 	//
@@ -686,7 +719,8 @@ export async function analyzeIRDrop(): Promise<void> {
 	// 2. 找出所有电源网络
 	const powerNets = new Set<string>();
 	for (const p of snapshot.pads) {
-		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) powerNets.add(p.net);
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net))
+			powerNets.add(p.net);
 	}
 
 	if (powerNets.size === 0) {
@@ -752,7 +786,8 @@ function askCurrentAndSolve(net: string): void {
 		{ min: 0.001, max: 20, step: 0.01 },
 		(value: any) => {
 			// 用户点了取消，value 为 undefined
-			if (value === undefined || value === null || value === '') return;
+			if (value === undefined || value === null || value === '')
+				return;
 
 			const currentA = Number(value);
 			if (!Number.isFinite(currentA) || currentA <= 0) {
@@ -801,7 +836,8 @@ async function runIRSolve(net: string, currentA: number): Promise<void> {
 			result.ok ? `${msg}\n\n热力图已就绪，可运行「⑥ 查看热力图」。` : msg,
 			'IR Drop 分析结果',
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		hideProgress();
 		eda.sys_Dialog.showInformationMessage(`仿真失败：${String(e)}`, '错误');
 	}
@@ -844,16 +880,6 @@ function getState(): CPState {
 	return g[STATE_KEY] as CPState;
 }
 
-/** 最近一次 IR 结果（兼容旧的变量名，实际读写 globalThis） */
-function getIRResult(): IRSolveResult | null {
-	return getState().irResult;
-}
-function setIRResult(r: IRSolveResult | null): void {
-	getState().irResult = r;
-}
-
-
-
 /** 热力图在 storage 里的键名 */
 const HEATMAP_STORAGE_KEY = 'copperPhysicsHeatmap';
 
@@ -866,12 +892,14 @@ const HEATMAP_STORAGE_KEY = 'copperPhysicsHeatmap';
 export async function analyzeCurrentDensity(): Promise<void> {
 	beginOperation();
 	const { snapshot } = await ensureAnalyzed();
-	if (!snapshot) return;
+	if (!snapshot)
+		return;
 
 	// 找电源网络
 	const powerNets = new Set<string>();
 	for (const p of snapshot.pads) {
-		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) powerNets.add(p.net);
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net))
+			powerNets.add(p.net);
 	}
 	if (powerNets.size === 0) {
 		eda.sys_Dialog.showInformationMessage('没有找到电源网络', '无法分析');
@@ -891,7 +919,8 @@ export async function analyzeCurrentDensity(): Promise<void> {
 		netList[0], // 显式默认项，否则「确认」点不动
 		false,
 		(net: string) => {
-			if (!net || typeof net !== 'string' || !netList.includes(net)) return;
+			if (!net || typeof net !== 'string' || !netList.includes(net))
+				return;
 
 			// ★ 延迟弹下一个框：在回调里同步弹会导致第二个框被丢弃
 			void safeDelay(60).then(() => askCurrentDensity(net));
@@ -908,134 +937,133 @@ function askCurrentDensity(net: string): void {
 	}
 
 	eda.sys_Dialog.showInputDialog(
-				`请输入 ${net} 网络的总电流（单位 A）`,
-				'典型值：0.1~1A（按实际负载）',
-				'电流密度分析',
-				'number',
-				0.5,
-				{ min: 0.001, max: 20, step: 0.01 },
-				async (input: any) => {
-					const currentA = Number(input);
-					if (!Number.isFinite(currentA) || currentA <= 0) {
-						eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
-						return;
+		`请输入 ${net} 网络的总电流（单位 A）`,
+		'典型值：0.1~1A（按实际负载）',
+		'电流密度分析',
+		'number',
+		0.5,
+		{ min: 0.001, max: 20, step: 0.01 },
+		async (input: any) => {
+			const currentA = Number(input);
+			if (!Number.isFinite(currentA) || currentA <= 0) {
+				eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
+				return;
+			}
+
+			try {
+				progress(10, '提取铜几何...');
+				const warnings: string[] = [];
+
+				// 选层：优先有铺铜实铜的层
+				const netPours = snapshot.pours.filter(p => p.net === net && p.hasFill);
+				let targetLayer = 1;
+				if (netPours.length > 0) {
+					targetLayer = netPours[0].layerId;
+				}
+				else {
+					const layerW = new Map<number, number>();
+					for (const t of snapshot.traces) {
+						if (t.net !== net)
+							continue;
+						layerW.set(t.layerId, (layerW.get(t.layerId) ?? 0) + t.widthMil);
 					}
-
-					try {
-						progress(10, '提取铜几何...');
-						const warnings: string[] = [];
-
-						// 选层：优先有铺铜实铜的层
-						const netPours = snapshot.pours.filter((p) => p.net === net && p.hasFill);
-						let targetLayer = 1;
-						if (netPours.length > 0) {
-							targetLayer = netPours[0].layerId;
-						} else {
-							const layerW = new Map<number, number>();
-							for (const t of snapshot.traces) {
-								if (t.net !== net) continue;
-								layerW.set(t.layerId, (layerW.get(t.layerId) ?? 0) + t.widthMil);
-							}
-							let best = 0;
-							for (const [l, w] of layerW) {
-								if (w > best) {
-									best = w;
-									targetLayer = l;
-								}
-							}
+					let best = 0;
+					for (const [l, w] of layerW) {
+						if (w > best) {
+							best = w;
+							targetLayer = l;
 						}
+					}
+				}
 
-						const polys = extractCopperPolygons(snapshot, net, targetLayer, warnings);
-						if (polys.length === 0) {
-							hideProgress();
-							eda.sys_Dialog.showInformationMessage(
-								`网络 ${net} 在层 ${targetLayer} 上没有铜\n\n${warnings.join('\n')}`,
-								'无法分析',
-							);
-							return;
-						}
+				const polys = extractCopperPolygons(snapshot, net, targetLayer, warnings);
+				if (polys.length === 0) {
+					hideProgress();
+					eda.sys_Dialog.showInformationMessage(
+						`网络 ${net} 在层 ${targetLayer} 上没有铜\n\n${warnings.join('\n')}`,
+						'无法分析',
+					);
+					return;
+				}
 
-						progress(40, '栅格化并计算电流密度...');
+				progress(40, '栅格化并计算电流密度...');
 
-						const bounds = polygonsBounds(polys);
-						if (!bounds) {
-							hideProgress();
-							eda.sys_Dialog.showInformationMessage('铜几何包围盒计算失败', '错误');
-							return;
-						}
+				const bounds = polygonsBounds(polys);
+				if (!bounds) {
+					hideProgress();
+					eda.sys_Dialog.showInformationMessage('铜几何包围盒计算失败', '错误');
+					return;
+				}
 
-						const gridMil = 7.87;
-						const margin = gridMil * 2;
-						const layerInfo = snapshot.copperLayers.find((l) => l.id === targetLayer);
-						const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
-						const isInner = targetLayer >= 15;
+				const gridMil = 7.87;
+				const margin = gridMil * 2;
+				const layerInfo = snapshot.copperLayers.find(l => l.id === targetLayer);
+				const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
+				const isInner = targetLayer >= 15;
 
-						const result = computeCurrentDensity(polys, {
-							currentA,
-							thicknessMil,
-							gridMil,
-							bounds: {
-								minX: bounds.minX - margin,
-								minY: bounds.minY - margin,
-								maxX: bounds.maxX + margin,
-								maxY: bounds.maxY + margin,
-							},
-							maxDensityAmm2: 100,
-						});
+				const result = computeCurrentDensity(polys, {
+					currentA,
+					thicknessMil,
+					gridMil,
+					bounds: {
+						minX: bounds.minX - margin,
+						minY: bounds.minY - margin,
+						maxX: bounds.maxX + margin,
+						maxY: bounds.maxY + margin,
+					},
+					maxDensityAmm2: 100,
+				});
 
-						hideProgress();
+				hideProgress();
 
-						getState().currentResult = result;
+				getState().currentResult = result;
 
-						// 估算温升（用最窄处的宽度）
-						const dT = estimateTemperatureRise(
-							currentA,
-							Math.max(result.minWidthMil, 1),
-							thicknessMil,
-							isInner,
+				// 估算温升（用最窄处的宽度）
+				const dT = estimateTemperatureRise(
+					currentA,
+					Math.max(result.minWidthMil, 1),
+					thicknessMil,
+					isInner,
+				);
+
+				// 发布热力图
+				const payload = buildCurrentHeatmapPayload(result, net, currentA);
+				await publishHeatmap(payload);
+
+				// 报告
+				const L: string[] = [];
+				L.push(`网络 ${net} @ ${currentA} A（层 ${targetLayer}）`);
+				L.push('');
+				L.push(`最大电流密度  ${result.maxDensity.toFixed(1)} A/mm²`);
+				L.push(`最窄处宽度    ${result.minWidthMil.toFixed(1)} mil`);
+				L.push(`估算温升      ${dT.toFixed(1)} °C（${isInner ? '内层' : '外层'}）`);
+				L.push(`热点数        ${result.hotspotCount}`);
+				if (result.hotspots.length > 0) {
+					L.push('');
+					L.push('最热的位置：');
+					for (const h of result.hotspots.slice(0, 5)) {
+						L.push(
+							`  (${h.x.toFixed(0)}, ${h.y.toFixed(0)})  ${h.density.toFixed(1)} A/mm²  `
+							+ `宽 ${h.widthMil.toFixed(1)}mil`,
 						);
-
-						// 发布热力图
-						const payload = buildCurrentHeatmapPayload(result, net, currentA);
-						await publishHeatmap(payload);
-
-						// 报告
-						const L: string[] = [];
-						L.push(`网络 ${net} @ ${currentA} A（层 ${targetLayer}）`);
-						L.push('');
-						L.push(`最大电流密度  ${result.maxDensity.toFixed(1)} A/mm²`);
-						L.push(`最窄处宽度    ${result.minWidthMil.toFixed(1)} mil`);
-						L.push(`估算温升      ${dT.toFixed(1)} °C（${isInner ? '内层' : '外层'}）`);
-						L.push(`热点数        ${result.hotspotCount}`);
-						if (result.hotspots.length > 0) {
-							L.push('');
-							L.push('最热的位置：');
-							for (const h of result.hotspots.slice(0, 5)) {
-								L.push(
-									`  (${h.x.toFixed(0)}, ${h.y.toFixed(0)})  ${h.density.toFixed(1)} A/mm²  ` +
-										`宽 ${h.widthMil.toFixed(1)}mil`,
-								);
-							}
-						}
-						if (result.warnings.length > 0) {
-							L.push('');
-							for (const w of result.warnings) L.push(`· ${w}`);
-						}
-						L.push('');
-						L.push('热力图已就绪，可运行「⑥ 查看热力图」。');
-
-						eda.sys_Dialog.showInformationMessage(L.join('\n'), '电流密度分析');
-					} catch (e) {
-						hideProgress();
-						eda.sys_Dialog.showInformationMessage(`分析失败：${String(e)}`, '错误');
 					}
-				},
-			);
+				}
+				if (result.warnings.length > 0) {
+					L.push('');
+					for (const w of result.warnings) L.push(`· ${w}`);
+				}
+				L.push('');
+				L.push('热力图已就绪，可运行「⑥ 查看热力图」。');
+
+				eda.sys_Dialog.showInformationMessage(L.join('\n'), '电流密度分析');
+			}
+			catch (e) {
+				hideProgress();
+				eda.sys_Dialog.showInformationMessage(`分析失败：${String(e)}`, '错误');
+			}
+		},
+	);
 }
-
-
-
-
 
 /**
  * 多层 IR Drop 分析（推荐，用于六层板）
@@ -1046,11 +1074,13 @@ function askCurrentDensity(net: string): void {
 export async function analyzeMultiLayerIRDrop(): Promise<void> {
 	beginOperation();
 	const { snapshot } = await ensureAnalyzed();
-	if (!snapshot) return;
+	if (!snapshot)
+		return;
 
 	const powerNets = new Set<string>();
 	for (const p of snapshot.pads) {
-		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) powerNets.add(p.net);
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net))
+			powerNets.add(p.net);
 	}
 	if (powerNets.size === 0) {
 		eda.sys_Dialog.showInformationMessage('没有找到电源网络', '无法分析');
@@ -1064,16 +1094,17 @@ export async function analyzeMultiLayerIRDrop(): Promise<void> {
 
 	eda.sys_Dialog.showSelectDialog(
 		mlNetList,
-		'选一个电源网络。\n\n' +
-			'「全层并联」的意思是：同一个网络在各层上的铜（表层走线 + 内层铺铜）' +
-			'通过过孔连成一体，一起导电。所以只选一个网络，' +
-			'程序会自动找出它在所有层的铜并一起算 —— 比只算一层更接近真实。',
+		'选一个电源网络。\n\n'
+		+ '「全层并联」的意思是：同一个网络在各层上的铜（表层走线 + 内层铺铜）'
+		+ '通过过孔连成一体，一起导电。所以只选一个网络，'
+		+ '程序会自动找出它在所有层的铜并一起算 —— 比只算一层更接近真实。',
 		undefined,
 		'多层 IR Drop',
 		mlNetList[0], // 显式默认项
 		false,
 		(net: string) => {
-			if (!net || typeof net !== 'string' || !mlNetList.includes(net)) return;
+			if (!net || typeof net !== 'string' || !mlNetList.includes(net))
+				return;
 
 			// ★ 延迟弹下一个框，避免与正在关闭的选择框冲突
 			void safeDelay(60).then(() => askMultiLayerCurrent(net));
@@ -1090,79 +1121,81 @@ function askMultiLayerCurrent(net: string): void {
 	}
 
 	eda.sys_Dialog.showInputDialog(
-				`请输入 ${net} 网络的总电流（单位 A）`,
-				'典型值：0.1~0.8A（按实际负载）',
-				'多层 IR Drop',
-				'number',
-				0.1,
-				{ min: 0.001, max: 10, step: 0.01 },
-				async (input: any) => {
-					const currentA = Number(input);
-					if (!Number.isFinite(currentA) || currentA <= 0) {
-						eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
-						return;
+		`请输入 ${net} 网络的总电流（单位 A）`,
+		'典型值：0.1~0.8A（按实际负载）',
+		'多层 IR Drop',
+		'number',
+		0.1,
+		{ min: 0.001, max: 10, step: 0.01 },
+		async (input: any) => {
+			const currentA = Number(input);
+			if (!Number.isFinite(currentA) || currentA <= 0) {
+				eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
+				return;
+			}
+
+			try {
+				progress(5, '准备多层求解...');
+				const r = await solveMultiLayerIRDrop(snapshot, {
+					net,
+					gridMil: 7.87,
+					currentA,
+					onProgress: async (stage, pct) => {
+						progress(pct, stage);
+						await yieldToEventLoop();
+					},
+				});
+				hideProgress();
+				getState().multiResult = r;
+
+				const L: string[] = [];
+				if (!r.ok) {
+					L.push(`分析失败：${r.error}`);
+				}
+				else {
+					L.push(`网络 ${r.net} @ ${r.currentA} A（多层求解）`);
+					L.push('');
+					L.push(`最大压降    ${(r.maxDropV * 1000).toFixed(3)} mV`);
+					L.push(`压降占比    ${r.dropPercent.toFixed(3)}%`);
+					L.push(`等效电阻    ${(r.resistanceOhm * 1000).toFixed(3)} mΩ`);
+					L.push('');
+					L.push(`参与层数    ${r.solverInfo.layerCount}`);
+					L.push(`总节点      ${r.solverInfo.totalNodes}`);
+					L.push(`过孔连接    ${r.viaCount}`);
+					if (r.skippedVias > 0) {
+						L.push(`跳过过孔    ${r.skippedVias}（盲埋孔层范围未知）`);
 					}
-
-					try {
-						progress(5, '准备多层求解...');
-						const r = await solveMultiLayerIRDrop(snapshot, {
-							net,
-							gridMil: 7.87,
-							currentA,
-							onProgress: async (stage, pct) => {
-								progress(pct, stage);
-								await yieldToEventLoop();
-							},
-						});
-						hideProgress();
-						getState().multiResult = r;
-
-						const L: string[] = [];
-						if (!r.ok) {
-							L.push(`分析失败：${r.error}`);
-						} else {
-							L.push(`网络 ${r.net} @ ${r.currentA} A（多层求解）`);
-							L.push('');
-							L.push(`最大压降    ${(r.maxDropV * 1000).toFixed(3)} mV`);
-							L.push(`压降占比    ${r.dropPercent.toFixed(3)}%`);
-							L.push(`等效电阻    ${(r.resistanceOhm * 1000).toFixed(3)} mΩ`);
-							L.push('');
-							L.push(`参与层数    ${r.solverInfo.layerCount}`);
-							L.push(`总节点      ${r.solverInfo.totalNodes}`);
-							L.push(`过孔连接    ${r.viaCount}`);
-							if (r.skippedVias > 0) {
-								L.push(`跳过过孔    ${r.skippedVias}（盲埋孔层范围未知）`);
-							}
-							L.push(`迭代        ${r.solverInfo.iterations}`);
-							L.push(`求解耗时    ${r.solverInfo.solveMs} ms`);
-							L.push('');
-							L.push('各层电压范围：');
-							for (const ly of r.layers) {
-								L.push(
-									`  L${ly.layerId} ${ly.layerName}: ` +
-										`${(ly.minV * 1000).toFixed(2)} ~ ${(ly.maxV * 1000).toFixed(2)} mV ` +
-										`(${ly.copperNodes} 节点)`,
-								);
-							}
-						}
-						if (r.warnings.length > 0) {
-							L.push('');
-							L.push('提示：');
-							for (const w of r.warnings) L.push(`  · ${w}`);
-						}
-						L.push('');
-						L.push('注：多层求解把过孔作为层间耦合，能反映真实的多层并联；');
-						L.push('    但它与单层版共用同一套端到端近似（含焊盘接触电阻），');
-						L.push('    绝对值偏差约 2~3%，请按相对趋势解读。');
-						L.push('    盲埋孔因平台不提供层范围会跳过，结果偏保守。');
-
-						eda.sys_Dialog.showInformationMessage(L.join('\n'), '多层 IR Drop 结果');
-					} catch (e) {
-						hideProgress();
-						eda.sys_Dialog.showInformationMessage(`求解失败：${String(e)}`, '错误');
+					L.push(`迭代        ${r.solverInfo.iterations}`);
+					L.push(`求解耗时    ${r.solverInfo.solveMs} ms`);
+					L.push('');
+					L.push('各层电压范围：');
+					for (const ly of r.layers) {
+						L.push(
+							`  L${ly.layerId} ${ly.layerName}: `
+							+ `${(ly.minV * 1000).toFixed(2)} ~ ${(ly.maxV * 1000).toFixed(2)} mV `
+							+ `(${ly.copperNodes} 节点)`,
+						);
 					}
-				},
-			);
+				}
+				if (r.warnings.length > 0) {
+					L.push('');
+					L.push('提示：');
+					for (const w of r.warnings) L.push(`  · ${w}`);
+				}
+				L.push('');
+				L.push('注：多层求解把过孔作为层间耦合，能反映真实的多层并联；');
+				L.push('    但它与单层版共用同一套端到端近似（含焊盘接触电阻），');
+				L.push('    绝对值偏差约 2~3%，请按相对趋势解读。');
+				L.push('    盲埋孔因平台不提供层范围会跳过，结果偏保守。');
+
+				eda.sys_Dialog.showInformationMessage(L.join('\n'), '多层 IR Drop 结果');
+			}
+			catch (e) {
+				hideProgress();
+				eda.sys_Dialog.showInformationMessage(`求解失败：${String(e)}`, '错误');
+			}
+		},
+	);
 }
 
 /**
@@ -1196,14 +1229,15 @@ async function publishHeatmap(payload: HeatmapPayload): Promise<void> {
 	let json = '';
 	try {
 		json = JSON.stringify(payload);
-	} catch (e) {
+	}
+	catch (e) {
 		console.error('[CopperPhysics] 热力图序列化失败:', e);
 		return;
 	}
 
 	console.log(
-		`[CopperPhysics] 热力图数据: mode=${payload.mode} net=${payload.net} ` +
-			`${payload.nx}x${payload.ny} ${Math.round(json.length / 1024)}KB`,
+		`[CopperPhysics] 热力图数据: mode=${payload.mode} net=${payload.net} `
+		+ `${payload.nx}x${payload.ny} ${Math.round(json.length / 1024)}KB`,
 	);
 
 	// 通道 1：SYS_Storage（官方扩展间通道）
@@ -1211,7 +1245,8 @@ async function publishHeatmap(payload: HeatmapPayload): Promise<void> {
 	try {
 		await eda.sys_Storage.setExtensionUserConfig(HEATMAP_STORAGE_KEY, json);
 		storageOk = true;
-	} catch (e) {
+	}
+	catch (e) {
 		console.warn('[CopperPhysics] SYS_Storage 写入失败:', e);
 	}
 
@@ -1223,7 +1258,8 @@ async function publishHeatmap(payload: HeatmapPayload): Promise<void> {
 			ls.setItem(HEATMAP_STORAGE_KEY, json);
 			localOk = true;
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		console.warn('[CopperPhysics] localStorage 写入失败:', e);
 	}
 
@@ -1242,11 +1278,11 @@ export async function openHeatmap(): Promise<void> {
 
 	if (!hasHeatmap && !hasIR && !hasCurrent && !hasMulti) {
 		eda.sys_Dialog.showInformationMessage(
-			'还没有仿真结果。\n\n请先运行以下任一项：\n' +
-				'  ③ IR Drop 压降（单层）\n' +
-				'  ④ IR Drop 压降（多层）\n' +
-				'  ⑤ 电流密度分析\n\n' +
-				'跑完后本菜单会显示对应的热力图。',
+			'还没有仿真结果。\n\n请先运行以下任一项：\n'
+			+ '  ③ IR Drop 压降（单层）\n'
+			+ '  ④ IR Drop 压降（多层）\n'
+			+ '  ⑤ 电流密度分析\n\n'
+			+ '跑完后本菜单会显示对应的热力图。',
 			'提示',
 		);
 		return;
@@ -1275,7 +1311,8 @@ export async function openHeatmap(): Promise<void> {
 		if (!opened) {
 			showHeatmapFallback();
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		// ★ IFrame 打开失败时降级为文字报告
 		//
 		// 实测会报 "扩展 IFrame 内引用的文件不存在: /iframe/index.html"，
@@ -1327,7 +1364,8 @@ function showHeatmapFallback(): void {
 				);
 			}
 		}
-	} else {
+	}
+	else {
 		L.push(`最大压降      ${(p.maxDropV * 1000).toFixed(3)} mV`);
 		L.push(`压降占比      ${p.dropPercent.toFixed(3)}%`);
 		L.push(`等效电阻      ${(p.resistanceOhm * 1000).toFixed(3)} mΩ`);
@@ -1443,7 +1481,8 @@ export async function exportIRReport(): Promise<void> {
 			ok ? `报告已导出到：\n${docPath}` : '导出失败（可能已存在同名文件）',
 			ok ? '导出成功' : '导出失败',
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
 	}
 }
@@ -1455,17 +1494,19 @@ function buildReportText(s: BoardSnapshot, r: DiagnosticReport): string {
 	// 结论先行
 	if (r.counts.error > 0) {
 		L.push(`发现 ${r.counts.error} 个必须修的问题`);
-	} else if (r.counts.warning > 0) {
+	}
+	else if (r.counts.warning > 0) {
 		L.push(`没有严重问题，${r.counts.warning} 条建议关注`);
-	} else {
+	}
+	else {
 		L.push(`✓ 未发现结构性问题`);
 	}
 	L.push('');
 
 	// 统计
 	L.push(
-		`器件 ${s.components.length} · 焊盘 ${s.pads.length} · 走线 ${s.traces.length} · ` +
-			`过孔 ${s.vias.length} · 铺铜 ${s.pours.length}/${s.pours.filter((p) => p.hasFill).length} 有实铜`,
+		`器件 ${s.components.length} · 焊盘 ${s.pads.length} · 走线 ${s.traces.length} · `
+		+ `过孔 ${s.vias.length} · 铺铜 ${s.pours.length}/${s.pours.filter(p => p.hasFill).length} 有实铜`,
 	);
 	L.push(`诊断耗时 ${r.durationMs}ms`);
 	L.push('');
@@ -1511,7 +1552,8 @@ function buildMarkdownReport(s: BoardSnapshot, r: DiagnosticReport): string {
 	L.push('# Copper Physics 诊断报告');
 	L.push('');
 	L.push(`生成时间：${new Date(s.timestamp).toLocaleString()}`);
-	if (s.projectName) L.push(`工程：${s.projectName}`);
+	if (s.projectName)
+		L.push(`工程：${s.projectName}`);
 	L.push('');
 	L.push(`## 结论`);
 	L.push('');
@@ -1527,7 +1569,7 @@ function buildMarkdownReport(s: BoardSnapshot, r: DiagnosticReport): string {
 	L.push(`| 焊盘 | ${s.pads.length} |`);
 	L.push(`| 走线 | ${s.traces.length} |`);
 	L.push(`| 过孔 | ${s.vias.length} |`);
-	L.push(`| 铺铜 | ${s.pours.length}（${s.pours.filter((p) => p.hasFill).length} 有实铜） |`);
+	L.push(`| 铺铜 | ${s.pours.length}（${s.pours.filter(p => p.hasFill).length} 有实铜） |`);
 	L.push(`| 铜层 | ${s.copperLayers.length} |`);
 	L.push('');
 
@@ -1538,9 +1580,12 @@ function buildMarkdownReport(s: BoardSnapshot, r: DiagnosticReport): string {
 			L.push(`### ${f.severity === 'error' ? '✗' : f.severity === 'warning' ? '!' : '·'} ${f.title}`);
 			L.push('');
 			L.push(`- **规则**：\`${f.ruleId}\``);
-			if (f.measured) L.push(`- **实测**：${f.measured}`);
-			if (f.expected) L.push(`- **期望**：${f.expected}`);
-			if (f.targets.length > 0) L.push(`- **涉及**：${f.targets.join(', ')}`);
+			if (f.measured)
+				L.push(`- **实测**：${f.measured}`);
+			if (f.expected)
+				L.push(`- **期望**：${f.expected}`);
+			if (f.targets.length > 0)
+				L.push(`- **涉及**：${f.targets.join(', ')}`);
 			L.push(`- **原因**：${f.detail}`);
 			L.push(`- **修法**：${f.fix}`);
 			L.push('');

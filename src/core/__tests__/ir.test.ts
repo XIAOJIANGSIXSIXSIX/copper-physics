@@ -7,8 +7,8 @@
  * 关键：用有解析解的几何验证最终结果。
  */
 
-import { solveIRDrop } from '../ir';
 import type { BoardSnapshot } from '../types';
+import { solveIRDrop } from '../ir';
 
 let passed = 0;
 let failed = 0;
@@ -17,7 +17,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -28,7 +29,8 @@ function assertClose(a: number, b: number, tol: number, msg: string): void {
 	if (rel <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toExponential(4)} ≈ ${b.toExponential(4)}, 误差 ${(rel * 100).toFixed(2)}%)`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a.toExponential(4)}, 期望 ${b.toExponential(4)}, 误差 ${(rel * 100).toFixed(2)}% > ${(tol * 100).toFixed(1)}%`);
 	}
@@ -211,7 +213,7 @@ function makePourPlaneBoard(sizeMil = 1000): BoardSnapshot {
 }
 
 async function main(): Promise<void> {
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log('IR Drop 流水线端到端验证');
 	console.log('='.repeat(70));
 
@@ -224,8 +226,8 @@ async function main(): Promise<void> {
 		const rho = 1.724e-8;
 		const MIL_TO_M = 2.54e-5;
 
-		const R_analytic =
-			(L * MIL_TO_M) / ((1 / rho) * (t * MIL_TO_M) * (W * MIL_TO_M));
+		const R_analytic
+			= (L * MIL_TO_M) / ((1 / rho) * (t * MIL_TO_M) * (W * MIL_TO_M));
 
 		console.log(`    几何 ${L}×${W}mil，铜厚 ${t}mil`);
 		console.log(`    解析解 R = ${R_analytic.toExponential(6)} Ω`);
@@ -346,8 +348,8 @@ async function main(): Promise<void> {
 					nodes: r.gridInfo.copperNodes,
 				});
 				console.log(
-					`    栅格 ${String(g).padStart(3)}mil | 节点 ${String(r.gridInfo.copperNodes).padStart(6)} | ` +
-						`R=${r.resistanceOhm.toExponential(4)} | ${r.solverInfo.solveMs}ms`,
+					`    栅格 ${String(g).padStart(3)}mil | 节点 ${String(r.gridInfo.copperNodes).padStart(6)} | `
+					+ `R=${r.resistanceOhm.toExponential(4)} | ${r.solverInfo.solveMs}ms`,
 				);
 			}
 		}
@@ -361,7 +363,7 @@ async function main(): Promise<void> {
 		}
 	}
 
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(70));
 }

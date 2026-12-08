@@ -12,19 +12,18 @@
  *   5. net-fragmented       网络几何割裂
  */
 
+import type { BoardSnapshot, ComponentInfo, PadInfo, PourInfo, TraceSegment } from '../types';
 import {
 	checkDecapDistance,
-	checkPourFilled,
 	checkLayerPourConflict,
-	checkPowerPoured,
 	checkNetConnectivity,
-	runDiagnostics,
-	isPowerNet,
+	checkPourFilled,
+	checkPowerPoured,
 	isGroundNet,
+	isPowerNet,
 	parseCapValue,
-	extractCapacitanceNF,
+	runDiagnostics,
 } from '../diagnostics';
-import type { BoardSnapshot, ComponentInfo, PadInfo, PourInfo, TraceSegment } from '../types';
 
 let passed = 0;
 let failed = 0;
@@ -33,7 +32,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -43,7 +43,8 @@ function assertEqual(a: unknown, b: unknown, msg: string): void {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}`);
 	}
@@ -163,7 +164,7 @@ function pour(id: string, net: string, layerId: number, hasFill: boolean): PourI
 	};
 }
 
-console.log('\n' + '='.repeat(68));
+console.log(`\n${'='.repeat(68)}`);
 console.log('L1 结构诊断规则验证');
 console.log('='.repeat(68));
 
@@ -341,7 +342,7 @@ console.log('\n[5] net-fragmented（网络割裂）');
 		pad('p3', 'GND', 900, 900, 'U1', '3'),
 	];
 	const r = checkNetConnectivity(board);
-	const gndFinding = r.find((f) => f.targets.includes('GND'));
+	const gndFinding = r.find(f => f.targets.includes('GND'));
 	assertTrue(!!gndFinding, 'GND 孤立焊盘 → 报出问题');
 	if (gndFinding) {
 		assertTrue(gndFinding.severity === 'error', '严重度 error');
@@ -357,7 +358,7 @@ console.log('\n[5] net-fragmented（网络割裂）');
 	];
 	board2.traces = [trace('t1', 'GND', 100, 100, 500, 100)];
 	const r2 = checkNetConnectivity(board2);
-	const f2 = r2.find((f) => f.targets.includes('GND'));
+	const f2 = r2.find(f => f.targets.includes('GND'));
 	assertTrue(!f2, '走线连通的 GND → 不报（负例）');
 
 	// --- 有铺铜时不报（保守策略，避免误报）---
@@ -368,7 +369,7 @@ console.log('\n[5] net-fragmented（网络割裂）');
 	];
 	board3.pours = [pour('pour1', 'GND', 1, true)];
 	const r3 = checkNetConnectivity(board3);
-	assertTrue(!r3.find((f) => f.targets.includes('GND')), '有铺铜时不做严格判定（避免误报）');
+	assertTrue(!r3.find(f => f.targets.includes('GND')), '有铺铜时不做严格判定（避免误报）');
 }
 
 // ============================================================
@@ -405,18 +406,18 @@ console.log('\n[6] runDiagnostics（整体执行）');
 	);
 
 	// 排序验证：error 在前
-	const firstNonError = report.findings.findIndex((f) => f.severity !== 'error');
-	const lastError = report.findings.map((f) => f.severity).lastIndexOf('error');
+	const firstNonError = report.findings.findIndex(f => f.severity !== 'error');
+	const lastError = report.findings.map(f => f.severity).lastIndexOf('error');
 	if (firstNonError >= 0 && lastError >= 0) {
 		assertTrue(lastError < firstNonError, '排序正确：error 全部在 warning/info 之前');
 	}
 
 	// 每条都要有修法说明
-	const allHaveFix = report.findings.every((f) => f.fix && f.fix.length > 0);
+	const allHaveFix = report.findings.every(f => f.fix && f.fix.length > 0);
 	assertTrue(allHaveFix, '每条问题都有修复建议');
 
 	// 每条都要有 detail
-	const allHaveDetail = report.findings.every((f) => f.detail && f.detail.length > 0);
+	const allHaveDetail = report.findings.every(f => f.detail && f.detail.length > 0);
 	assertTrue(allHaveDetail, '每条问题都有原因说明');
 }
 
@@ -450,7 +451,7 @@ console.log('\n[7] 干净板不该误报（关键负例）');
 	assertEqual(report.counts.error, 0, '干净板不应该有 error（零误报）');
 }
 
-console.log('\n' + '='.repeat(68));
+console.log(`\n${'='.repeat(68)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(68));
 

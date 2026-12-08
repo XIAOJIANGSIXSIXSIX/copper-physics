@@ -23,7 +23,6 @@
  */
 
 import { captureBoard } from '../snapshot';
-import type { BoardSnapshot } from '../types';
 
 let passed = 0;
 let failed = 0;
@@ -32,7 +31,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -42,7 +42,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -52,7 +53,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (Math.abs(a - b) <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a} ≈ ${b})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}, 差 ${Math.abs(a - b)}`);
 	}
@@ -266,7 +268,7 @@ function installStub(options: {
 }
 
 // ============================================================
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('板级快照读取测试（snapshot.ts 的测试盲区）');
 console.log('='.repeat(70));
 
@@ -312,9 +314,9 @@ async function main() {
 		assertEqual(board.pads.length, 5, '只读第一页（5 个）—— 防死循环的设计');
 
 		const hasTruncateWarning = board.warnings.some(
-			(w) => w.includes('500') || w.includes('第一页') || w.includes('超过'),
+			w => w.includes('500') || w.includes('第一页') || w.includes('超过'),
 		);
-		console.log(`    截断警告：${board.warnings.filter((w) => w.includes('焊盘')).join(' | ') || '无'}`);
+		console.log(`    截断警告：${board.warnings.filter(w => w.includes('焊盘')).join(' | ') || '无'}`);
 		assertTrue(hasTruncateWarning, '★ 截断时给出明确警告（不静默）');
 	}
 
@@ -407,7 +409,7 @@ async function main() {
 		(globalThis as any).eda = stub3d;
 
 		const board = await captureBoard();
-		const docWarning = board.warnings.find((w) => w.includes('3D'));
+		const docWarning = board.warnings.find(w => w.includes('3D'));
 		console.log(`    警告：${docWarning ?? '无'}`);
 		assertTrue(!!docWarning, '★ 3D 预览文档给出明确警告');
 		assertTrue(
@@ -444,7 +446,7 @@ async function main() {
 		}
 
 		// 不应该有「叠层读取为空」的警告
-		const hasEmptyWarning = board.warnings.some((w) => w.includes('叠层数据为空'));
+		const hasEmptyWarning = board.warnings.some(w => w.includes('叠层数据为空'));
 		assertTrue(!hasEmptyWarning, '没有「叠层为空」的警告');
 	}
 
@@ -483,7 +485,7 @@ async function main() {
 		const board = await captureBoard();
 
 		assertEqual(board.copperLayers.length, 0, '叠层缺失 → 铜层为空');
-		const hasWarning = board.warnings.some((w) => w.includes('叠层'));
+		const hasWarning = board.warnings.some(w => w.includes('叠层'));
 		assertTrue(hasWarning, '★ 给出叠层相关的警告（不静默）');
 	}
 
@@ -549,7 +551,7 @@ async function main() {
 		}
 	}
 
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(70));
 }
@@ -560,5 +562,6 @@ main()
 		process.exit(1);
 	})
 	.then(() => {
-		if (failed > 0) process.exit(1);
+		if (failed > 0)
+			process.exit(1);
 	});

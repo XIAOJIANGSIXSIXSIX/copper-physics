@@ -62,7 +62,8 @@ export function parsePolygonSource(
 	arcSegmentsPer90 = 8,
 ): number[][] {
 	const pts: number[][] = [];
-	if (!Array.isArray(source) || source.length === 0) return pts;
+	if (!Array.isArray(source) || source.length === 0)
+		return pts;
 
 	const conv = (y: number) => (flipY ? -y : y);
 
@@ -130,10 +131,10 @@ export function parsePolygonSource(
 			const hgt = Number(source[i + 4]);
 			const rot = Number(source[i + 5] ?? 0);
 			if (
-				Number.isFinite(x) &&
-				Number.isFinite(y) &&
-				Number.isFinite(w) &&
-				Number.isFinite(hgt)
+				Number.isFinite(x)
+				&& Number.isFinite(y)
+				&& Number.isFinite(w)
+				&& Number.isFinite(hgt)
 			) {
 				const rad = ((rot || 0) * Math.PI) / 180;
 				const cos = Math.cos(rad);
@@ -198,7 +199,8 @@ export function parsePolygonSource(
 					}
 					emitArc(x, y, ex, ey, angle);
 					i += 6;
-				} else {
+				}
+				else {
 					// 数据不完整，只记起点
 					pts.push([x, conv(y)]);
 					i += 3;
@@ -230,16 +232,18 @@ export function parsePolygonSource(
  * 判断点是否在多边形内（射线法）
  */
 export function pointInPolygon(px: number, py: number, poly: number[][]): boolean {
-	if (poly.length < 3) return false;
+	if (poly.length < 3)
+		return false;
 	let inside = false;
 	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
 		const xi = poly[i][0];
 		const yi = poly[i][1];
 		const xj = poly[j][0];
 		const yj = poly[j][1];
-		const intersect =
-			yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-		if (intersect) inside = !inside;
+		const intersect
+			= yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+		if (intersect)
+			inside = !inside;
 	}
 	return inside;
 }
@@ -252,9 +256,11 @@ export function pointInPolygonWithHoles(
 	py: number,
 	poly: SimplePolygon,
 ): boolean {
-	if (!pointInPolygon(px, py, poly.outer)) return false;
+	if (!pointInPolygon(px, py, poly.outer))
+		return false;
 	for (const h of poly.holes) {
-		if (pointInPolygon(px, py, h)) return false;
+		if (pointInPolygon(px, py, h))
+			return false;
 	}
 	return true;
 }
@@ -274,10 +280,14 @@ export function polygonBBox(polys: SimplePolygon[]): {
 	let maxY = -Infinity;
 	for (const p of polys) {
 		for (const [x, y] of p.outer) {
-			if (x < minX) minX = x;
-			if (y < minY) minY = y;
-			if (x > maxX) maxX = x;
-			if (y > maxY) maxY = y;
+			if (x < minX)
+				minX = x;
+			if (y < minY)
+				minY = y;
+			if (x > maxX)
+				maxX = x;
+			if (y > maxY)
+				maxY = y;
 		}
 	}
 	if (!Number.isFinite(minX)) {

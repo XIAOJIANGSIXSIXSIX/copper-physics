@@ -21,7 +21,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -31,7 +32,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -42,7 +44,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (rel <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toPrecision(6)} ≈ ${b.toPrecision(6)}, 偏差 ${(rel * 100).toFixed(2)}%)`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}, 偏差 ${(rel * 100).toFixed(2)}%`);
 	}
@@ -70,7 +73,8 @@ function runCli(args: string[]): { code: number; stdout: string; stderr: string 
 			timeout: 120000,
 		});
 		return { code: 0, stdout, stderr: '' };
-	} catch (e: any) {
+	}
+	catch (e: any) {
 		return {
 			code: e.status ?? 1,
 			stdout: e.stdout ?? '',
@@ -82,12 +86,13 @@ function runCli(args: string[]): { code: number; stdout: string; stderr: string 
 /** 准备测试工程 */
 function setupProject(): string {
 	const dir = path.join(ROOT, 'build', 'cli-test-project.eprj3');
-	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+	if (!fs.existsSync(dir))
+		fs.mkdirSync(dir, { recursive: true });
 	fs.writeFileSync(path.join(dir, 'PCB1.epcb2'), VALID_EPCB2, 'utf8');
 	return dir;
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('CLI 端到端测试');
 console.log('='.repeat(70));
 
@@ -144,7 +149,8 @@ console.log('\n[4] analyze --format json');
 	let parsed: any = null;
 	try {
 		parsed = JSON.parse(r.stdout);
-	} catch {
+	}
+	catch {
 		/* 失败 */
 	}
 	assertTrue(parsed !== null, 'JSON 可解析');
@@ -241,8 +247,9 @@ console.log('\n[9] 直接给 .epcb2 文件（不走文件夹）');
 	assertTrue(r.stdout.includes('2000 × 100'), '板框尺寸正确');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

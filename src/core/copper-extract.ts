@@ -5,8 +5,8 @@
  * 两处各写一遍容易不一致。
  */
 
-import type { BoardSnapshot } from './types';
 import type { SimplePolygon } from './geometry';
+import type { BoardSnapshot } from './types';
 
 /**
  * 从板级快照提取某层某网络的铜几何
@@ -28,22 +28,26 @@ export function extractCopperPolygons(
 
 	// 1. 铺铜填充
 	for (const pour of snapshot.pours) {
-		if (pour.net !== net || pour.layerId !== layerId) continue;
+		if (pour.net !== net || pour.layerId !== layerId)
+			continue;
 		for (const src of pour.fillPolygons) {
-			if (src.length < 3) continue;
+			if (src.length < 3)
+				continue;
 			polys.push({ outer: src, holes: [] });
 		}
 	}
 
 	// 2. 该层的走线
 	for (const t of snapshot.traces) {
-		if (t.net !== net || t.layerId !== layerId) continue;
+		if (t.net !== net || t.layerId !== layerId)
+			continue;
 
 		const halfW = t.widthMil / 2;
 		const dx = t.x2 - t.x1;
 		const dy = t.y2 - t.y1;
 		const len = Math.hypot(dx, dy);
-		if (len < 1e-6) continue;
+		if (len < 1e-6)
+			continue;
 
 		const ux = dx / len;
 		const uy = dy / len;
@@ -79,14 +83,19 @@ export function polygonsBounds(
 
 	for (const p of polys) {
 		for (const [x, y] of p.outer) {
-			if (x < minX) minX = x;
-			if (y < minY) minY = y;
-			if (x > maxX) maxX = x;
-			if (y > maxY) maxY = y;
+			if (x < minX)
+				minX = x;
+			if (y < minY)
+				minY = y;
+			if (x > maxX)
+				maxX = x;
+			if (y > maxY)
+				maxY = y;
 		}
 	}
 
-	if (!Number.isFinite(minX)) return null;
+	if (!Number.isFinite(minX))
+		return null;
 	return { minX, minY, maxX, maxY };
 }
 

@@ -24,7 +24,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -34,7 +35,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (Math.abs(a - b) <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a} ≈ ${b})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}`);
 	}
@@ -49,7 +51,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
  */
 function parsePourRing(src: any[], flipY: boolean, scale: number): number[][] {
 	const pts: number[][] = [];
-	if (!Array.isArray(src) || src.length === 0) return pts;
+	if (!Array.isArray(src) || src.length === 0)
+		return pts;
 
 	const conv = (y: number) => (flipY ? -y : y);
 	const isNum = (v: any) => typeof v === 'number' && Number.isFinite(v);
@@ -91,21 +94,26 @@ function parsePourRing(src: any[], flipY: boolean, scale: number): number[][] {
 
 /** 算 bbox */
 function bbox(pts: number[][]): { minX: number; minY: number; maxX: number; maxY: number } | null {
-	if (pts.length === 0) return null;
+	if (pts.length === 0)
+		return null;
 	let minX = Infinity;
 	let minY = Infinity;
 	let maxX = -Infinity;
 	let maxY = -Infinity;
 	for (const [x, y] of pts) {
-		if (x < minX) minX = x;
-		if (y < minY) minY = y;
-		if (x > maxX) maxX = x;
-		if (y > maxY) maxY = y;
+		if (x < minX)
+			minX = x;
+		if (y < minY)
+			minY = y;
+		if (x > maxX)
+			maxX = x;
+		if (y > maxY)
+			maxY = y;
 	}
 	return { minX, minY, maxX, maxY };
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('铺铜坐标处理回归测试');
 console.log('='.repeat(70));
 
@@ -117,12 +125,12 @@ console.log('\n[1] 单位换算：0.1mil → mil（×10）');
 
 	// 不换算
 	const raw = parsePourRing(realRing, false, 1);
-	console.log(`    原始坐标: ${JSON.stringify(raw.map((p) => [+p[0].toFixed(4), +p[1].toFixed(4)]))}`);
+	console.log(`    原始坐标: ${JSON.stringify(raw.map(p => [+p[0].toFixed(4), +p[1].toFixed(4)]))}`);
 	assertClose(raw[0][0], 10.6497, 0.0001, '原始 X = 10.6497（单位 0.1mil）');
 
 	// ×10 换算
 	const scaled = parsePourRing(realRing, false, 10);
-	console.log(`    ×10 后:   ${JSON.stringify(scaled.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]))}`);
+	console.log(`    ×10 后:   ${JSON.stringify(scaled.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]))}`);
 
 	// ★ 关键断言：×10 后应该接近焊盘范围的下界 106.5
 	assertClose(scaled[0][0], 106.497, 0.01, '★ ×10 后 X = 106.497（与走线 minX=106.5 吻合）');
@@ -229,15 +237,16 @@ console.log('\n[5] 与 eprj3 路径的一致性');
 	const extRing = [10.6497, 107.008, 'L', 10.6497, 109.9865];
 	const extPts = parsePourRing(extRing, false, 10);
 
-	console.log(`    eprj3 路径: ${JSON.stringify(eprj3Pts.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]))}`);
-	console.log(`    扩展路径:   ${JSON.stringify(extPts.map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)]))}`);
+	console.log(`    eprj3 路径: ${JSON.stringify(eprj3Pts.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]))}`);
+	console.log(`    扩展路径:   ${JSON.stringify(extPts.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]))}`);
 
 	assertClose(extPts[0][0], eprj3Pts[0][0], 0.1, '★ 两条路径 X 一致');
 	assertClose(extPts[1][1], eprj3Pts[1][1], 0.1, '★ 两条路径 Y 一致');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

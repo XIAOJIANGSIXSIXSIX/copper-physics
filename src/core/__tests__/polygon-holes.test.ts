@@ -10,10 +10,10 @@
  */
 
 import {
-	organizeRings,
-	ringsToPolygons,
 	netCopperArea,
+	organizeRings,
 	ringArea,
+	ringsToPolygons,
 } from '../polygon-holes';
 
 let passed = 0;
@@ -23,7 +23,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -34,7 +35,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (rel <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toFixed(1)} ≈ ${b.toFixed(1)})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}, 偏差 ${(rel * 100).toFixed(1)}%`);
 	}
@@ -44,7 +46,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -60,7 +63,7 @@ function rect(x: number, y: number, w: number, h: number): number[][] {
 	];
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('铺铜孔洞处理测试');
 console.log('='.repeat(70));
 
@@ -117,7 +120,7 @@ console.log('\n[4] 多个独立铜岛');
 	assertEqual(islands.length, 2, '★ 识别出 2 个独立铜岛');
 	assertClose(islands[0].netArea, 10000, 0.001, '第一个岛面积 10000');
 	assertClose(islands[1].netArea, 10000, 0.001, '第二个岛面积 10000');
-	assertTrue(islands.every((i) => i.holes.length === 0), '都没有孔洞');
+	assertTrue(islands.every(i => i.holes.length === 0), '都没有孔洞');
 }
 
 // ============================================================
@@ -138,7 +141,7 @@ console.log('\n[5] 两个岛各带一个孔洞');
 
 	assertEqual(islands.length, 2, '2 个铜岛');
 	assertTrue(
-		islands.every((i) => i.holes.length === 1),
+		islands.every(i => i.holes.length === 1),
 		'★ 每个岛各识别出 1 个孔洞',
 	);
 
@@ -250,7 +253,7 @@ console.log('\n[10] 真实场景：SMARTBAND-C6 的 3V3 铺铜（48 个环）');
 	console.log(`    ${rings.length} 个环 → ${islands.length} 个铜岛`);
 
 	// 主岛应该有 20 个孔洞
-	const mainIsland = islands.find((i) => ringArea(i.outer) > 100000);
+	const mainIsland = islands.find(i => ringArea(i.outer) > 100000);
 	assertTrue(!!mainIsland, '找到主铜岛');
 	if (mainIsland) {
 		console.log(`      主岛：外轮廓 ${ringArea(mainIsland.outer).toFixed(0)}，孔洞 ${mainIsland.holes.length} 个，净面积 ${mainIsland.netArea.toFixed(0)}`);
@@ -260,13 +263,14 @@ console.log('\n[10] 真实场景：SMARTBAND-C6 的 3V3 铺铜（48 个环）');
 	}
 
 	// 应该有 5 个小岛
-	const smallIslands = islands.filter((i) => ringArea(i.outer) < 10000);
+	const smallIslands = islands.filter(i => ringArea(i.outer) < 10000);
 	console.log(`      小岛 ${smallIslands.length} 个`);
 	assertEqual(smallIslands.length, 5, '★ 识别出 5 个独立小岛');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

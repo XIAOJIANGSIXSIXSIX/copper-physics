@@ -17,17 +17,17 @@
  *   这样可以直接 `copper-physics analyze xxx.eprj3 || exit 1`。
  */
 
+import type { BoardSnapshot } from '../core/types';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
+import { computeCurrentDensity, estimateTemperatureRise } from '../core/current';
+import { computeCurrentBudget, formatCurrentBudget } from '../core/current-budget';
+import { isGroundNet, isPowerNet, runDiagnostics } from '../core/diagnostics';
 import { readEprj3Project } from '../core/eprj3';
-import { deserializeSnapshot, looksLikeSnapshot } from '../core/snapshot-io';
-import { runDiagnostics, isPowerNet, isGroundNet } from '../core/diagnostics';
 import { solveIRDrop } from '../core/ir';
 import { solveMultiLayerIRDrop } from '../core/multi-ir';
-import { computeCurrentDensity, estimateTemperatureRise } from '../core/current';
-import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
-import { computeCurrentBudget, formatCurrentBudget } from '../core/current-budget';
-import type { BoardSnapshot } from '../core/types';
+import { deserializeSnapshot, looksLikeSnapshot } from '../core/snapshot-io';
 
 /** 退出码 */
 const EXIT_OK = 0;
@@ -59,18 +59,25 @@ function parseArgs(argv: string[]): CliOptions {
 		const a = args[i];
 		if (a === '--net' || a === '-n') {
 			opts.net = args[++i];
-		} else if (a === '--current' || a === '-i') {
+		}
+		else if (a === '--current' || a === '-i') {
 			opts.current = Number(args[++i]);
-		} else if (a === '--grid' || a === '-g') {
+		}
+		else if (a === '--grid' || a === '-g') {
 			opts.gridMil = Number(args[++i]);
-		} else if (a === '--format' || a === '-f') {
+		}
+		else if (a === '--format' || a === '-f') {
 			const f = args[++i];
-			if (f === 'json' || f === 'markdown' || f === 'text') opts.format = f;
-		} else if (a === '--quiet' || a === '-q') {
+			if (f === 'json' || f === 'markdown' || f === 'text')
+				opts.format = f;
+		}
+		else if (a === '--quiet' || a === '-q') {
 			opts.quiet = true;
-		} else if (a === '--help' || a === '-h') {
+		}
+		else if (a === '--help' || a === '-h') {
 			opts.command = 'help';
-		} else if (!a.startsWith('-')) {
+		}
+		else if (!a.startsWith('-')) {
 			positional.push(a);
 		}
 	}
@@ -127,7 +134,7 @@ function boardStats(board: BoardSnapshot): string[] {
 	L.push(`焊盘      ${board.pads.length}`);
 	L.push(`走线      ${board.traces.length}`);
 	L.push(`过孔      ${board.vias.length}`);
-	L.push(`铺铜      ${board.pours.length}（${board.pours.filter((p) => p.hasFill).length} 有实铜）`);
+	L.push(`铺铜      ${board.pours.length}（${board.pours.filter(p => p.hasFill).length} 有实铜）`);
 
 	if (board.warnings.length > 0) {
 		L.push('');
@@ -141,7 +148,8 @@ function boardStats(board: BoardSnapshot): string[] {
 function listPowerNets(board: BoardSnapshot): string[] {
 	const nets = new Set<string>();
 	for (const p of board.pads) {
-		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) nets.add(p.net);
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net))
+			nets.add(p.net);
 	}
 	return [...nets].sort();
 }
@@ -161,7 +169,7 @@ function cmdInfo(board: BoardSnapshot, opts: CliOptions): number {
 					traces: board.traces.length,
 					vias: board.vias.length,
 					pours: board.pours.length,
-					poursFilled: board.pours.filter((p) => p.hasFill).length,
+					poursFilled: board.pours.filter(p => p.hasFill).length,
 					powerNets: listPowerNets(board),
 					warnings: board.warnings,
 				},
@@ -199,7 +207,7 @@ function cmdAnalyze(board: BoardSnapshot, opts: CliOptions): number {
 					document: board.documentName,
 					durationMs: elapsed,
 					counts: report.counts,
-					findings: report.findings.map((f) => ({
+					findings: report.findings.map(f => ({
 						ruleId: f.ruleId,
 						severity: f.severity,
 						title: f.title,
@@ -237,13 +245,16 @@ function cmdAnalyze(board: BoardSnapshot, opts: CliOptions): number {
 		L.push('');
 		if (report.findings.length === 0) {
 			L.push('未发现问题。');
-		} else {
+		}
+		else {
 			for (const f of report.findings) {
 				L.push(`### [${f.severity.toUpperCase()}] ${f.title}`);
 				L.push('');
 				L.push(`- 规则：\`${f.ruleId}\``);
-				if (f.measured) L.push(`- 实测：${f.measured}`);
-				if (f.expected) L.push(`- 期望：${f.expected}`);
+				if (f.measured)
+					L.push(`- 实测：${f.measured}`);
+				if (f.expected)
+					L.push(`- 期望：${f.expected}`);
 				L.push(`- 说明：${f.detail}`);
 				L.push(`- 修法：${f.fix}`);
 				L.push('');
@@ -264,7 +275,8 @@ function cmdAnalyze(board: BoardSnapshot, opts: CliOptions): number {
 
 	if (report.findings.length === 0) {
 		console.log('✓ 未发现问题');
-	} else {
+	}
+	else {
 		for (const f of report.findings) {
 			const mark = f.severity === 'error' ? '✗' : f.severity === 'warning' ? '!' : '·';
 			console.log(`${mark} [${f.severity}] ${f.title}`);
@@ -288,7 +300,7 @@ function cmdAnalyze(board: BoardSnapshot, opts: CliOptions): number {
 async function cmdIr(board: BoardSnapshot, opts: CliOptions): Promise<number> {
 	if (!opts.net) {
 		console.error('错误：需要 --net 指定电源网络。可用网络：');
-		console.error('  ' + (listPowerNets(board).join(', ') || '(无)'));
+		console.error(`  ${listPowerNets(board).join(', ') || '(无)'}`);
 		return EXIT_ERROR;
 	}
 
@@ -346,7 +358,7 @@ async function cmdIr(board: BoardSnapshot, opts: CliOptions): Promise<number> {
 	console.log(`铜节点      ${r.gridInfo.copperNodes}`);
 	console.log(`迭代        ${r.solverInfo.iterations}`);
 	console.log(`求解耗时    ${r.solverInfo.solveMs}ms`);
-console.log(`收敛        ${r.solverInfo.converged ? '是' : '否'}（真实残差 ${r.solverInfo.residual.toExponential(2)}）`);
+	console.log(`收敛        ${r.solverInfo.converged ? '是' : '否'}（真实残差 ${r.solverInfo.residual.toExponential(2)}）`);
 
 	if (r.warnings.length > 0) {
 		console.log('');
@@ -364,7 +376,7 @@ console.log(`收敛        ${r.solverInfo.converged ? '是' : '否'}（真实残
 async function cmdIrMulti(board: BoardSnapshot, opts: CliOptions): Promise<number> {
 	if (!opts.net) {
 		console.error('错误：需要 --net 指定电源网络。可用网络：');
-		console.error('  ' + (listPowerNets(board).join(', ') || '(无)'));
+		console.error(`  ${listPowerNets(board).join(', ') || '(无)'}`);
 		return EXIT_ERROR;
 	}
 
@@ -391,7 +403,7 @@ async function cmdIrMulti(board: BoardSnapshot, opts: CliOptions): Promise<numbe
 					viaCount: r.viaCount,
 					skippedVias: r.skippedVias,
 					solver: r.solverInfo,
-					layers: r.layers.map((l) => ({
+					layers: r.layers.map(l => ({
 						layerId: l.layerId,
 						layerName: l.layerName,
 						copperNodes: l.copperNodes,
@@ -426,7 +438,8 @@ async function cmdIrMulti(board: BoardSnapshot, opts: CliOptions): Promise<numbe
 	console.log(`参与层数    ${r.solverInfo.layerCount}`);
 	console.log(`总节点      ${r.solverInfo.totalNodes}`);
 	console.log(`过孔连接    ${r.viaCount}`);
-	if (r.skippedVias > 0) console.log(`跳过过孔    ${r.skippedVias}（盲埋孔层范围未知）`);
+	if (r.skippedVias > 0)
+		console.log(`跳过过孔    ${r.skippedVias}（盲埋孔层范围未知）`);
 	console.log(`求解耗时    ${r.solverInfo.solveMs}ms`);
 	console.log('');
 	console.log('各层电压范围：');
@@ -449,7 +462,7 @@ async function cmdIrMulti(board: BoardSnapshot, opts: CliOptions): Promise<numbe
 function cmdDensity(board: BoardSnapshot, opts: CliOptions): number {
 	if (!opts.net) {
 		console.error('错误：需要 --net 指定电源网络。可用网络：');
-		console.error('  ' + (listPowerNets(board).join(', ') || '(无)'));
+		console.error(`  ${listPowerNets(board).join(', ') || '(无)'}`);
 		return EXIT_ERROR;
 	}
 
@@ -458,14 +471,16 @@ function cmdDensity(board: BoardSnapshot, opts: CliOptions): number {
 	const warnings: string[] = [];
 
 	// 选层：优先有铺铜实铜的层
-	const netPours = board.pours.filter((p) => p.net === opts.net && p.hasFill);
+	const netPours = board.pours.filter(p => p.net === opts.net && p.hasFill);
 	let targetLayer = 1;
 	if (netPours.length > 0) {
 		targetLayer = netPours[0].layerId;
-	} else {
+	}
+	else {
 		const layerW = new Map<number, number>();
 		for (const t of board.traces) {
-			if (t.net !== opts.net) continue;
+			if (t.net !== opts.net)
+				continue;
 			layerW.set(t.layerId, (layerW.get(t.layerId) ?? 0) + t.widthMil);
 		}
 		let best = 0;
@@ -489,7 +504,7 @@ function cmdDensity(board: BoardSnapshot, opts: CliOptions): number {
 		return EXIT_ERROR;
 	}
 
-	const layerInfo = board.copperLayers.find((l) => l.id === targetLayer);
+	const layerInfo = board.copperLayers.find(l => l.id === targetLayer);
 	const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
 	const isInner = targetLayer >= 15;
 
@@ -620,7 +635,8 @@ async function main(): Promise<number> {
 	// 读板：支持 .eprj3 / .epcb2 / 快照 .json
 	let board: BoardSnapshot;
 	try {
-		if (!opts.quiet) console.error(`读取 ${opts.projectPath} ...`);
+		if (!opts.quiet)
+			console.error(`读取 ${opts.projectPath} ...`);
 
 		const ext = path.extname(opts.projectPath).toLowerCase();
 		const isJson = ext === '.json';
@@ -630,24 +646,26 @@ async function main(): Promise<number> {
 			const raw = fs.readFileSync(opts.projectPath, 'utf8');
 			if (!looksLikeSnapshot(raw)) {
 				console.error(
-					`错误：${opts.projectPath} 看起来不是 Copper Physics 快照文件。\n` +
-						`期望 JSON 里有 "_format": "copper-physics-snapshot" 或 board 字段。`,
+					`错误：${opts.projectPath} 看起来不是 Copper Physics 快照文件。\n`
+					+ `期望 JSON 里有 "_format": "copper-physics-snapshot" 或 board 字段。`,
 				);
 				return EXIT_ERROR;
 			}
 			board = deserializeSnapshot(raw);
-		} else {
+		}
+		else {
 			// eprj3 工程或 .epcb2 文件
 			board = readEprj3Project(opts.projectPath);
 		}
 
 		if (!opts.quiet) {
 			console.error(
-				`  读到 ${board.components.length} 器件 / ${board.pads.length} 焊盘 / ` +
-					`${board.traces.length} 走线 / ${board.vias.length} 过孔 / ${board.pours.length} 铺铜`,
+				`  读到 ${board.components.length} 器件 / ${board.pads.length} 焊盘 / `
+				+ `${board.traces.length} 走线 / ${board.vias.length} 过孔 / ${board.pours.length} 铺铜`,
 			);
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		console.error(`读取失败：${String(e)}`);
 		return EXIT_ERROR;
 	}
@@ -675,7 +693,7 @@ async function main(): Promise<number> {
 }
 
 main()
-	.then((code) => process.exit(code))
+	.then(code => process.exit(code))
 	.catch((e) => {
 		console.error('运行异常：', e);
 		process.exit(EXIT_ERROR);

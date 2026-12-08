@@ -5,11 +5,11 @@
  * 这次拆成多个阶段，每阶段单独 invoke，避免超时。
  */
 
-import { captureBoard } from '../core/snapshot';
-import { runDiagnostics } from '../core/diagnostics';
-import { computeCurrentBudget } from '../core/current-budget';
-import { solveIRDrop } from '../core/ir';
 import type { BoardSnapshot } from '../core/types';
+import { computeCurrentBudget } from '../core/current-budget';
+import { runDiagnostics } from '../core/diagnostics';
+import { solveIRDrop } from '../core/ir';
+import { captureBoard } from '../core/snapshot';
 
 /**
  * 阶段 1：只跑 captureBoard
@@ -28,13 +28,18 @@ export async function stage1Capture() {
 
 	// 算各类图元的 bbox
 	const bbox = (pts: number[][]) => {
-		if (pts.length === 0) return null;
-		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+		if (pts.length === 0)
+			return null;
+		let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
 		for (const [x, y] of pts) {
-			if (x < minX) minX = x;
-			if (y < minY) minY = y;
-			if (x > maxX) maxX = x;
-			if (y > maxY) maxY = y;
+			if (x < minX)
+				minX = x;
+			if (y < minY)
+				minY = y;
+			if (x > maxX)
+				maxX = x;
+			if (y > maxY)
+				maxY = y;
 		}
 		return { minX: Math.round(minX), minY: Math.round(minY), maxX: Math.round(maxX), maxY: Math.round(maxY) };
 	};
@@ -42,7 +47,7 @@ export async function stage1Capture() {
 	const tracePts: number[][] = [];
 	for (const t of board.traces) tracePts.push([t.x1, t.y1], [t.x2, t.y2]);
 
-	const padPts: number[][] = board.pads.map((p) => [p.x, p.y]);
+	const padPts: number[][] = board.pads.map(p => [p.x, p.y]);
 
 	const pourPts: number[][] = [];
 	let ringTotal = 0;
@@ -65,7 +70,7 @@ export async function stage1Capture() {
 		const key = `${p.widthMil.toFixed(1)}x${p.heightMil.toFixed(1)}`;
 		sizeDist[key] = (sizeDist[key] ?? 0) + 1;
 	}
-	const defaultSizeCount = board.pads.filter((p) => p.widthMil === 20 && p.heightMil === 20).length;
+	const defaultSizeCount = board.pads.filter(p => p.widthMil === 20 && p.heightMil === 20).length;
 
 	return {
 		ms,
@@ -86,9 +91,9 @@ export async function stage1Capture() {
 			pad: padBBox,
 			pour: pourBBox,
 			pourMatchesPad:
-				pourBBox !== null && padBBox !== null &&
-				Math.abs(pourBBox.maxX - padBBox.maxX) < 500 &&
-				Math.abs(pourBBox.maxY - padBBox.maxY) < 500,
+				pourBBox !== null && padBBox !== null
+				&& Math.abs(pourBBox.maxX - padBBox.maxX) < 500
+				&& Math.abs(pourBBox.maxY - padBBox.maxY) < 500,
 		},
 		padSizes: {
 			distinct: Object.keys(sizeDist).length,
@@ -98,7 +103,7 @@ export async function stage1Capture() {
 		pours: {
 			ringTotal,
 			islandTotal,
-			detail: board.pours.map((p) => ({
+			detail: board.pours.map(p => ({
 				layer: p.layerId,
 				net: p.net,
 				islands: p.fillPolygons.length,
@@ -143,7 +148,7 @@ export async function stage2Diag() {
 			total: report.findings.length,
 			counts: report.counts,
 			byRule,
-			topFindings: report.findings.slice(0, 6).map((f) => ({
+			topFindings: report.findings.slice(0, 6).map(f => ({
 				rule: f.ruleId,
 				severity: f.severity,
 				title: f.title,
@@ -154,7 +159,7 @@ export async function stage2Diag() {
 			ms: budgetMs,
 			byNet: budgetByNet,
 			sourceCount: budget.sources.length,
-			topSources: budget.sources.slice(0, 6).map((s) => ({
+			topSources: budget.sources.slice(0, 6).map(s => ({
 				des: s.designator,
 				net: s.net,
 				ma: Math.round(s.currentMA * 10) / 10,

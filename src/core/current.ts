@@ -29,7 +29,6 @@
 
 import type { SimplePolygon } from './geometry';
 import { pointInPolygonWithHoles } from './geometry';
-import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from './types';
 
 /** 电流密度场参数 */
 export interface CurrentDensityOptions {
@@ -110,14 +109,16 @@ export function distanceToPolygonEdge(
 		if (len2 < 1e-12) {
 			// 退化成一个点
 			dist = Math.hypot(px - x1, py - y1);
-		} else {
+		}
+		else {
 			// 投影参数，夹到 [0,1]
 			let t = ((px - x1) * dx + (py - y1) * dy) / len2;
 			t = Math.max(0, Math.min(1, t));
 			dist = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 		}
 
-		if (dist < minDist) minDist = dist;
+		if (dist < minDist)
+			minDist = dist;
 	}
 	return minDist;
 }
@@ -167,7 +168,8 @@ export function computeWidthField(
 			}
 			if (inside && runStart < 0) {
 				runStart = ix;
-			} else if (!inside && runStart >= 0) {
+			}
+			else if (!inside && runStart >= 0) {
 				// 连续段 [runStart, ix-1]，跨度 = (ix - runStart) * gridMil
 				const span = (ix - runStart) * gridMil;
 				for (let k = runStart; k < ix; k++) {
@@ -196,7 +198,8 @@ export function computeWidthField(
 			}
 			if (inside && runStart < 0) {
 				runStart = iy;
-			} else if (!inside && runStart >= 0) {
+			}
+			else if (!inside && runStart >= 0) {
 				const span = (iy - runStart) * gridMil;
 				for (let k = runStart; k < iy; k++) {
 					spanY[k * nx + ix] = span;
@@ -293,27 +296,35 @@ function fixCorners(
 			}
 
 			let w: number;
-			if (sx === 0) w = sy;
-			else if (sy === 0) w = sx;
+			if (sx === 0)
+				w = sy;
+			else if (sy === 0)
+				w = sx;
 			else w = Math.min(sx, sy);
 
 			// 查邻域内的最小跨度
 			let neighborMin = Infinity;
 			for (let dy = -R; dy <= R; dy++) {
 				const yy = y + dy;
-				if (yy < 0 || yy >= ny) continue;
+				if (yy < 0 || yy >= ny)
+					continue;
 				for (let dx = -R; dx <= R; dx++) {
 					const xx = x + dx;
-					if (xx < 0 || xx >= nx) continue;
+					if (xx < 0 || xx >= nx)
+						continue;
 					const ni = yy * nx + xx;
 					const nsx = spanX[ni];
 					const nsy = spanY[ni];
-					if (nsx === 0 && nsy === 0) continue;
+					if (nsx === 0 && nsy === 0)
+						continue;
 					let nw: number;
-					if (nsx === 0) nw = nsy;
-					else if (nsy === 0) nw = nsx;
+					if (nsx === 0)
+						nw = nsy;
+					else if (nsy === 0)
+						nw = nsx;
 					else nw = Math.min(nsx, nsy);
-					if (nw < neighborMin) neighborMin = nw;
+					if (nw < neighborMin)
+						neighborMin = nw;
 				}
 			}
 
@@ -349,11 +360,13 @@ export function localWidth(
 			break;
 		}
 	}
-	if (!inside) return 0;
+	if (!inside)
+		return 0;
 
 	const inCopper = (x: number, y: number): boolean => {
 		for (const p of polys) {
-			if (pointInPolygonWithHoles(x, y, p)) return true;
+			if (pointInPolygonWithHoles(x, y, p))
+				return true;
 		}
 		return false;
 	};
@@ -382,7 +395,19 @@ export function computeCurrentDensity(
 	const warnings: string[] = [];
 	const { currentA, thicknessMil, gridMil, bounds } = options;
 	const maxDensityAmm2 = options.maxDensityAmm2 ?? 100;
+
+	// 温度修正：铜电阻率随温度升高而增大
+	//
+	//   ρ(T) = ρ₂₀ × [1 + α(T - 20)]，α = 0.00393 /°C（铜）
+	//
+	// 影响：温度升高 → 电阻增大 → 同电流下功率损耗增大。
+	// 对电流密度 J = I/(w·t) 本身没影响（J 与 ρ 无关），
+	// 但温升估算和电压降会受影响，所以把修正系数记下来供调用方用。
 	const tempC = options.tempC ?? 20;
+	const tempFactor = 1 + 0.00393 * (tempC - 20);
+	if (tempC > 85) {
+		warnings.push(`温度 ${tempC}°C 偏高，铜电阻率已增大 ${((tempFactor - 1) * 100).toFixed(1)}%`);
+	}
 
 	const nx = Math.max(1, Math.ceil((bounds.maxX - bounds.minX) / gridMil));
 	const ny = Math.max(1, Math.ceil((bounds.maxY - bounds.minY) / gridMil));
@@ -433,12 +458,14 @@ export function computeCurrentDensity(
 			const idx = iy * nx + ix;
 
 			const wMil = widthField[idx];
-			if (wMil <= 0) continue; // 无铜
+			if (wMil <= 0)
+				continue; // 无铜
 
 			copperCells++;
 
 			const wMM = wMil * MIL_TO_MM;
-			if (wMM < 1e-6) continue;
+			if (wMM < 1e-6)
+				continue;
 
 			// J = I / (w · t)  [A/mm²]
 			const j = currentA / (wMM * tMM);
@@ -475,8 +502,8 @@ export function computeCurrentDensity(
 
 	if (hotspotCount > 0) {
 		warnings.push(
-			`发现 ${hotspotCount} 个热点（电流密度 > ${maxDensityAmm2} A/mm²）。` +
-				`最窄处 ${minWidthMil.toFixed(1)}mil，建议加宽该处铜皮或补铺铜。`,
+			`发现 ${hotspotCount} 个热点（电流密度 > ${maxDensityAmm2} A/mm²）。`
+			+ `最窄处 ${minWidthMil.toFixed(1)}mil，建议加宽该处铜皮或补铺铜。`,
 		);
 	}
 
@@ -509,14 +536,16 @@ export function normalizeDensityField(result: CurrentDensityResult): Uint8Array 
 	const out = new Uint8Array(result.nx * result.ny);
 	out.fill(255);
 
-	if (result.maxDensity <= 0) return out;
+	if (result.maxDensity <= 0)
+		return out;
 
 	// 对数刻度：log(1+x) / log(1+max)
 	const logMax = Math.log(1 + result.maxDensity);
 
 	for (let i = 0; i < result.density.length; i++) {
 		const d = result.density[i];
-		if (d < 0) continue; // 无铜，保持 255
+		if (d < 0)
+			continue; // 无铜，保持 255
 		const norm = Math.log(1 + d) / logMax;
 		out[i] = Math.round(Math.max(0, Math.min(1, norm)) * 254);
 	}
@@ -542,14 +571,15 @@ export function estimateTemperatureRise(
 	isInnerLayer = false,
 ): number {
 	const areaMil2 = widthMil * thicknessMil;
-	if (areaMil2 <= 0) return Infinity;
+	if (areaMil2 <= 0)
+		return Infinity;
 
 	const k = isInnerLayer ? 0.024 : 0.048;
 
 	// IPC-2152: I = k · ΔT^0.44 · A^0.725
 	// 反解: ΔT = (I / (k · A^0.725))^(1/0.44)
-	const denom = k * Math.pow(areaMil2, 0.725);
-	const deltaT = Math.pow(currentA / denom, 1 / 0.44);
+	const denom = k * areaMil2 ** 0.725;
+	const deltaT = (currentA / denom) ** (1 / 0.44);
 
 	return deltaT;
 }

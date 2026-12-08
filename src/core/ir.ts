@@ -47,20 +47,18 @@
  *    没有 Web Worker 保证（见 docs/平台能力与性能实测.md）。
  */
 
+import type { Grid, GridOptions } from './fvm';
 import type { BoardSnapshot } from './types';
-import {
-	rasterize,
-	assembleEdges,
-	pointToNode,
-	nodesInRect,
-	nearestCopperNodes,
-	type Grid,
-	type GridOptions,
-} from './fvm';
-import type { SimplePolygon } from './geometry';
-import { extractCopperPolygons, polygonsBounds } from './copper-extract';
-import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
 import { yieldToEventLoop } from './async-util';
+import { extractCopperPolygons } from './copper-extract';
+import {
+	assembleEdges,
+
+	nearestCopperNodes,
+	nodesInRect,
+	rasterize,
+} from './fvm';
+import { applyDirichlet, LaplacianBuilder, solvePCG } from './solver';
 
 /** 求解选项 */
 export interface IRSolveOptions {
@@ -174,7 +172,7 @@ function autoPickEndpoints(
 	const warnings: string[] = [];
 
 	// 收集该网络的所有焊盘
-	const pads = snapshot.pads.filter((p) => p.net === net);
+	const pads = snapshot.pads.filter(p => p.net === net);
 	if (pads.length < 2) {
 		return { sources: [], sinks: [], warnings: [`网络 ${net} 的焊盘少于 2 个`] };
 	}
@@ -190,21 +188,21 @@ function autoPickEndpoints(
 	const des = (p: any) => String(p.componentDesignator ?? '').toUpperCase();
 
 	// ---- 位号分类 ----
-	/** 连接器（电流入口）*/
+	/** 连接器（电流入口） */
 	const isConnector = (d: string) => /^(J|USB|CN|CON|DC|BAT|P)\d/.test(d);
-	/** 电源芯片（LDO / DCDC）*/
+	/** 电源芯片（LDO / DCDC） */
 	const isPowerIC = (d: string) => /^U\d/.test(d);
-	/** IC（负载）*/
-	const isIC = (d: string) => /^(U|M|D)\d/.test(d);
-	/** 无源元件（不可能是源/汇端点）*/
-	const isPassive = (d: string) => /^(R|C|L|FB|Y|X)\d/.test(d);
+	/** IC（负载） */
+	const isIC = (d: string) => /^([UMD])\d/.test(d);
+	/** 无源元件（不可能是源/汇端点） */
+	const isPassive = (d: string) => /^([RCLYX]|FB)\d/.test(d);
 
 	// ---- 选源 ----
 	let srcPad: any = null;
 	let srcReason = '';
 
 	// 优先级 1：连接器
-	const connectorPads = pads.filter((p) => isConnector(des(p)));
+	const connectorPads = pads.filter(p => isConnector(des(p)));
 	if (connectorPads.length > 0) {
 		// 多个连接器脚时选面积最大的（电源脚通常更宽）
 		srcPad = connectorPads.reduce((a, b) =>
@@ -215,7 +213,7 @@ function autoPickEndpoints(
 
 	// 优先级 2：电源 IC
 	if (!srcPad) {
-		const powerPads = pads.filter((p) => isPowerIC(des(p)));
+		const powerPads = pads.filter(p => isPowerIC(des(p)));
 		if (powerPads.length > 0) {
 			srcPad = powerPads.reduce((a, b) =>
 				a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
@@ -237,10 +235,10 @@ function autoPickEndpoints(
 	let sinkReason = '';
 
 	// 排除源自己
-	const candidates = pads.filter((p) => p !== srcPad);
+	const candidates = pads.filter(p => p !== srcPad);
 
 	// 优先级 1：离源最远的 IC
-	const icCandidates = candidates.filter((p) => isIC(des(p)) && !isPassive(des(p)));
+	const icCandidates = candidates.filter(p => isIC(des(p)) && !isPassive(des(p)));
 	if (icCandidates.length > 0) {
 		let maxD = -1;
 		for (const p of icCandidates) {
@@ -255,7 +253,7 @@ function autoPickEndpoints(
 
 	// 优先级 2：离源最远的非无源元件
 	if (!sinkPad) {
-		const activeCandidates = candidates.filter((p) => !isPassive(des(p)));
+		const activeCandidates = candidates.filter(p => !isPassive(des(p)));
 		if (activeCandidates.length > 0) {
 			let maxD = -1;
 			for (const p of activeCandidates) {
@@ -289,9 +287,9 @@ function autoPickEndpoints(
 	const dist = Math.hypot(sinkPad.x - srcPad.x, sinkPad.y - srcPad.y);
 
 	warnings.push(
-		`自动选源/汇：源=${padKey(srcPad)}（${srcReason}）` +
-			`→ 汇=${padKey(sinkPad)}（${sinkReason}），距离 ${dist.toFixed(0)}mil。` +
-			`如需精确控制，可用 --source / --sink 显式指定。`,
+		`自动选源/汇：源=${padKey(srcPad)}（${srcReason}）`
+		+ `→ 汇=${padKey(sinkPad)}（${sinkReason}），距离 ${dist.toFixed(0)}mil。`
+		+ `如需精确控制，可用 --source / --sink 显式指定。`,
 	);
 
 	return {
@@ -339,7 +337,8 @@ export async function solveIRDrop(
 	const tempC = options.tempC ?? 20;
 
 	const progress = async (stage: string, pct: number) => {
-		if (options.onProgress) await options.onProgress(stage, pct);
+		if (options.onProgress)
+			await options.onProgress(stage, pct);
 	};
 
 	const fail = (msg: string): IRSolveResult => ({
@@ -347,9 +346,9 @@ export async function solveIRDrop(
 		error: msg,
 		net: options.net,
 		currentA,
-		resistanceOhm: NaN,
-		maxDropV: NaN,
-		dropPercent: NaN,
+		resistanceOhm: Number.NaN,
+		maxDropV: Number.NaN,
+		dropPercent: Number.NaN,
 		sources: [],
 		sinks: [],
 		gridInfo: { nx: 0, ny: 0, gridMil, copperNodes: 0, totalNodes: 0 },
@@ -368,23 +367,27 @@ export async function solveIRDrop(
 
 	const srcPt = findPadByKey(snapshot, ep.sources[0], options.net);
 	const sinkPt = findPadByKey(snapshot, ep.sinks[0], options.net);
-	if (!srcPt) return fail(`找不到源焊盘 ${ep.sources[0]}`);
-	if (!sinkPt) return fail(`找不到汇焊盘 ${ep.sinks[0]}`);
+	if (!srcPt)
+		return fail(`找不到源焊盘 ${ep.sources[0]}`);
+	if (!sinkPt)
+		return fail(`找不到汇焊盘 ${ep.sinks[0]}`);
 
 	// ---- 2. 确定要分析的层 ----
 	// 优先选该网络铺铜厚度最大的层（通常是内层平面）
-	const netPours = snapshot.pours.filter((p) => p.net === options.net);
+	const netPours = snapshot.pours.filter(p => p.net === options.net);
 	let targetLayer = 1;
 
 	if (netPours.length > 0) {
 		// 有铺铜，用有实铜的那层
-		const withFill = netPours.filter((p) => p.hasFill);
+		const withFill = netPours.filter(p => p.hasFill);
 		targetLayer = (withFill.length > 0 ? withFill[0] : netPours[0]).layerId;
-	} else {
+	}
+	else {
 		// 没铺铜，用走线最多的那层
 		const layerCount = new Map<number, number>();
 		for (const t of snapshot.traces) {
-			if (t.net !== options.net) continue;
+			if (t.net !== options.net)
+				continue;
 			layerCount.set(t.layerId, (layerCount.get(t.layerId) ?? 0) + t.widthMil);
 		}
 		let best = 0;
@@ -410,7 +413,7 @@ export async function solveIRDrop(
 	await progress('栅格化', 30);
 
 	// 用该层铜厚
-	const layerInfo = snapshot.copperLayers.find((l) => l.id === targetLayer);
+	const layerInfo = snapshot.copperLayers.find(l => l.id === targetLayer);
 	const thicknessMil = layerInfo?.thicknessMil ?? 1.37; // 兜底 1oz
 
 	if (!layerInfo) {
@@ -424,10 +427,14 @@ export async function solveIRDrop(
 	let maxY = -Infinity;
 	for (const p of polys) {
 		for (const [x, y] of p.outer) {
-			if (x < minX) minX = x;
-			if (y < minY) minY = y;
-			if (x > maxX) maxX = x;
-			if (y > maxY) maxY = y;
+			if (x < minX)
+				minX = x;
+			if (y < minY)
+				minY = y;
+			if (x > maxX)
+				maxX = x;
+			if (y > maxY)
+				maxY = y;
 		}
 	}
 
@@ -477,7 +484,8 @@ export async function solveIRDrop(
 	const findPadNodes = (x: number, y: number, w: number, h: number): number[] => {
 		// 优先：焊盘实际尺寸范围内的铜节点
 		const inside = nodesInRect(grid, x, y, w, h);
-		if (inside.length > 0) return inside;
+		if (inside.length > 0)
+			return inside;
 		// 兜底：焊盘落在铜外，找最近的铜节点群
 		const near = nearestCopperNodes(grid, x, y, Math.max(gridMil * 2, 20));
 		return near;
@@ -498,33 +506,33 @@ export async function solveIRDrop(
 	//
 	//    这种结果看起来"很好"（压降小），最难发现。
 	const sinkSet = new Set(sinkNodes);
-	const overlap = srcNodes.filter((n) => sinkSet.has(n));
+	const overlap = srcNodes.filter(n => sinkSet.has(n));
 
 	if (overlap.length > 0) {
 		// 完全重叠 → 直接判失败
 		if (overlap.length === srcNodes.length && overlap.length === sinkNodes.length) {
 			return fail(
-				`源焊盘与汇焊盘完全重合（${overlap.length} 个节点）。` +
-					`请检查这两个焊盘是否在同一位置，或把栅格调细后重试。`,
+				`源焊盘与汇焊盘完全重合（${overlap.length} 个节点）。`
+				+ `请检查这两个焊盘是否在同一位置，或把栅格调细后重试。`,
 			);
 		}
 
 		// 部分重叠 → 从注入集合中剔除重叠节点，并重新归一化电流
 		//
 		// 物理上：落在汇点区域的电流本来就不产生压降，剔掉它是对的。
-		const pureSources = srcNodes.filter((n) => !sinkSet.has(n));
+		const pureSources = srcNodes.filter(n => !sinkSet.has(n));
 
 		if (pureSources.length === 0) {
 			return fail(
-				`源焊盘的所有节点都落在汇焊盘范围内，无法计算压降。` +
-					`两个焊盘可能太近（重叠 ${overlap.length} 个节点）。`,
+				`源焊盘的所有节点都落在汇焊盘范围内，无法计算压降。`
+				+ `两个焊盘可能太近（重叠 ${overlap.length} 个节点）。`,
 			);
 		}
 
 		warnings.push(
-			`源汇焊盘有 ${overlap.length} 个节点重叠（焊盘相邻），` +
-				`已从注入集合中剔除，仅用剩余 ${pureSources.length} 个节点注入电流。` +
-				`结果仍可信，但建议把栅格调细（gridMil 更小）以获得更精确的边界。`,
+			`源汇焊盘有 ${overlap.length} 个节点重叠（焊盘相邻），`
+			+ `已从注入集合中剔除，仅用剩余 ${pureSources.length} 个节点注入电流。`
+			+ `结果仍可信，但建议把栅格调细（gridMil 更小）以获得更精确的边界。`,
 		);
 
 		// 用剔除后的节点替换
@@ -545,12 +553,12 @@ export async function solveIRDrop(
 	const connectivity = checkConnectivity(edges, nodeCount, srcNodes, sinkNodes);
 	if (!connectivity.connected) {
 		return fail(
-			`源与汇不连通 —— 网络在该层被割裂成 ${connectivity.componentCount} 个铜块。\n\n` +
-				`这不是"压降大"，是几何上断路。常见原因：\n` +
-				`  · 铺铜被走线/禁布区切断\n` +
-				`  · 该层的铜没有通过过孔连到另一层\n` +
-				`  · 源或汇焊盘落在孤立的小铜岛上\n\n` +
-				`建议：用「① 扫描当前板」看 net-fragmented 规则的具体位置。`,
+			`源与汇不连通 —— 网络在该层被割裂成 ${connectivity.componentCount} 个铜块。\n\n`
+			+ `这不是"压降大"，是几何上断路。常见原因：\n`
+			+ `  · 铺铜被走线/禁布区切断\n`
+			+ `  · 该层的铜没有通过过孔连到另一层\n`
+			+ `  · 源或汇焊盘落在孤立的小铜岛上\n\n`
+			+ `建议：用「① 扫描当前板」看 net-fragmented 规则的具体位置。`,
 		);
 	}
 
@@ -594,17 +602,38 @@ export async function solveIRDrop(
 	let sumV = 0;
 	let countV = 0;
 	for (let i = 0; i < nodeCount; i++) {
-		if (!grid.copper[i]) continue;
+		if (!grid.copper[i])
+			continue;
 		const v = result.x[i];
-		if (!Number.isFinite(v)) continue;
-		if (v > maxV) maxV = v;
+		if (!Number.isFinite(v))
+			continue;
+		if (v > maxV)
+			maxV = v;
 		sumV += v;
 		countV++;
 	}
 
 	const maxDropV = maxV; // 汇点接地 0V，所以最大电压就是最大压降
 	const nominalV = estimateNominalVoltage(options.net);
-	const dropPercent = nominalV > 0 ? (maxDropV / nominalV) * 100 : NaN;
+	const dropPercent = nominalV > 0 ? (maxDropV / nominalV) * 100 : Number.NaN;
+
+	// ---- 合理性自检 ----
+	//
+	// 平均电压 vs 最大电压：如果两者几乎相等，说明电压场是「平的」，
+	// 通常意味着边界条件没起作用（比如源节点没落到铜上，电流无处注入）。
+	//
+	// 这个检查抓过一类真实问题：源焊盘在孤立铜岛上，
+	// 求解器给出全零或全同的场，看起来收敛但物理上无意义。
+	const avgV = countV > 0 ? sumV / countV : 0;
+	if (maxDropV > 0 && countV > 10) {
+		const flatness = avgV / maxDropV; // 接近 1 说明场很平
+		if (flatness > 0.95) {
+			warnings.push(
+				`电压场几乎均匀（平均 ${(avgV * 1000).toFixed(3)}mV / 最大 ${(maxDropV * 1000).toFixed(3)}mV）。`
+				+ `这通常说明源节点没有真正注入电流（源焊盘可能落在孤立铜岛上）。请核对源/汇位置。`,
+			);
+		}
+	}
 
 	if (dropPercent > 5) {
 		warnings.push(
@@ -615,12 +644,13 @@ export async function solveIRDrop(
 	// 归一化场（用于渲染）
 	const normalizedField = new Float64Array(nodeCount);
 	for (let i = 0; i < nodeCount; i++) {
-		if (!grid.copper[i]) continue;
+		if (!grid.copper[i])
+			continue;
 		normalizedField[i] = maxV > 0 ? result.x[i] / maxV : 0;
 	}
 
 	// 等效电阻
-	const resistanceOhm = currentA > 0 ? maxDropV / currentA : NaN;
+	const resistanceOhm = currentA > 0 ? maxDropV / currentA : Number.NaN;
 
 	return {
 		ok: true,
@@ -684,7 +714,8 @@ function checkConnectivity(
 	const union = (a: number, b: number): void => {
 		const ra = find(a);
 		const rb = find(b);
-		if (ra !== rb) parent[ra] = rb;
+		if (ra !== rb)
+			parent[ra] = rb;
 	};
 
 	for (const [i, j] of edges) union(i, j);
@@ -702,7 +733,8 @@ function checkConnectivity(
 		hasEdge[j] = 1;
 	}
 	for (let i = 0; i < nodeCount; i++) {
-		if (hasEdge[i]) roots.add(find(i));
+		if (hasEdge[i])
+			roots.add(find(i));
 	}
 
 	return { connected, componentCount: Math.max(1, roots.size) };
@@ -711,11 +743,17 @@ function checkConnectivity(
 /** 从网络名推断标称电压 */
 function estimateNominalVoltage(net: string): number {
 	const n = net.toUpperCase();
-	if (/3V3|3\.3V/.test(n)) return 3.3;
-	if (/5V|VBUS|VIN/.test(n)) return 5.0;
-	if (/1V8|1\.8V/.test(n)) return 1.8;
-	if (/2V8|2\.8V|LCD_VCC/.test(n)) return 2.8;
-	if (/VBAT/.test(n)) return 3.7;
-	if (/VLED/.test(n)) return 9.0;
+	if (/3V3|3\.3V/.test(n))
+		return 3.3;
+	if (/5V|VBUS|VIN/.test(n))
+		return 5.0;
+	if (/1V8|1\.8V/.test(n))
+		return 1.8;
+	if (/2V8|2\.8V|LCD_VCC/.test(n))
+		return 2.8;
+	if (/VBAT/.test(n))
+		return 3.7;
+	if (/VLED/.test(n))
+		return 9.0;
 	return 0;
 }

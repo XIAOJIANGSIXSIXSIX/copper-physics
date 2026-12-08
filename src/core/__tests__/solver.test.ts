@@ -9,16 +9,16 @@
  * （不依赖任何测试框架，纯手写断言，避免额外依赖）
  */
 
+import type { TraceSegment, ViaInfo } from '../types';
+import { applyDirichlet, LaplacianBuilder, solvePCG, spmv } from '../solver';
 import {
+	COPPER_RESISTIVITY,
+	mil2m,
 	traceResistance,
 	traceResistancePerMeter,
+
 	viaResistance,
-	mil2m,
-	COPPER_RESISTIVITY,
-	type TraceSegment,
-	type ViaInfo,
 } from '../types';
-import { LaplacianBuilder, solvePCG, applyDirichlet, spmv } from '../solver';
 
 let passed = 0;
 let failed = 0;
@@ -29,7 +29,8 @@ function assertClose(actual: number, expected: number, tol: number, msg: string)
 	if (rel <= tol || diff <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${actual.toPrecision(6)} ≈ ${expected.toPrecision(6)})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(
 			`  ✗ ${msg}\n      实际 ${actual.toPrecision(6)}，期望 ${expected.toPrecision(6)}，相对误差 ${(rel * 100).toFixed(2)}%`,
@@ -41,7 +42,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -241,7 +243,8 @@ console.log('\n[6] KCL 守恒自检');
 	const Ax = spmv(A, result.x);
 	let maxImbalance = 0;
 	for (let i = 0; i < N; i++) {
-		if (fixed.has(i)) continue;
+		if (fixed.has(i))
+			continue;
 		// 该节点的净流出电流与注入电流之差
 		const imbalance = Math.abs(Ax[i] - b[i]);
 		maxImbalance = Math.max(maxImbalance, imbalance);
@@ -266,7 +269,7 @@ console.log('\n[7] 单位换算');
 // ============================================================
 // 汇总
 // ============================================================
-console.log('\n' + '='.repeat(50));
+console.log(`\n${'='.repeat(50)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(50));
 

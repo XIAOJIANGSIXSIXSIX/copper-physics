@@ -38,7 +38,8 @@ export interface SnapshotFile {
  * 把 BoardSnapshot 序列化成 JSON 字符串
  *
  * @param board 板级快照
- * @param options 可选：压缩（去掉不必要的字段）
+ * @param options 可选配置
+ * @param options.compact 是否精简（去掉铺铜几何，只保留 hasFill 标记）
  */
 export function serializeSnapshot(
 	board: BoardSnapshot,
@@ -53,7 +54,7 @@ export function serializeSnapshot(
 		// 用途：只想看诊断结果，不需要 IR Drop 时
 		b = {
 			...board,
-			pours: board.pours.map((p) => ({
+			pours: board.pours.map(p => ({
 				...p,
 				fillPolygons: [], // 清空几何，只保留 hasFill 标记
 			})),
@@ -80,7 +81,8 @@ export function deserializeSnapshot(json: string): BoardSnapshot {
 	let parsed: any;
 	try {
 		parsed = JSON.parse(json);
-	} catch (e) {
+	}
+	catch (e) {
 		throw new Error(`快照 JSON 解析失败：${String(e)}`);
 	}
 
@@ -91,15 +93,15 @@ export function deserializeSnapshot(json: string): BoardSnapshot {
 			return validateAndNormalize(parsed);
 		}
 		throw new Error(
-			`不是 Copper Physics 快照文件（_format = ${parsed?._format ?? '缺失'}）。\n` +
-				`期望 "${SNAPSHOT_FORMAT}"。`,
+			`不是 Copper Physics 快照文件（_format = ${parsed?._format ?? '缺失'}）。\n`
+			+ `期望 "${SNAPSHOT_FORMAT}"。`,
 		);
 	}
 
 	if (typeof parsed._version === 'number' && parsed._version > SNAPSHOT_VERSION) {
 		throw new Error(
-			`快照版本 ${parsed._version} 比当前程序支持的 ${SNAPSHOT_VERSION} 新。\n` +
-				`请升级 Copper Physics。`,
+			`快照版本 ${parsed._version} 比当前程序支持的 ${SNAPSHOT_VERSION} 新。\n`
+			+ `请升级 Copper Physics。`,
 		);
 	}
 
@@ -149,11 +151,13 @@ function validateAndNormalize(b: any): BoardSnapshot {
 /** 判断一个 JSON 字符串是否是快照文件 */
 export function looksLikeSnapshot(json: string): boolean {
 	const trimmed = json.trimStart();
-	if (!trimmed.startsWith('{')) return false;
+	if (!trimmed.startsWith('{'))
+		return false;
 
 	// 快路径：前 500 字符里含格式标记
 	const head = trimmed.slice(0, 500);
-	if (head.includes(SNAPSHOT_FORMAT) || head.includes('"_format"')) return true;
+	if (head.includes(SNAPSHOT_FORMAT) || head.includes('"_format"'))
+		return true;
 
 	// 裸 BoardSnapshot：字段可能在任何位置，所以要查全文
 	// 但只看前 200KB（避免对大文件全文扫描）

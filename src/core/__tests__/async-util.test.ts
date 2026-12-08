@@ -25,9 +25,9 @@
  *   3. core 层不再依赖 setTimeout 做关键让出
  */
 
-import { yieldToEventLoop, softYield, safeDelay, hasWorkingSetTimeout } from '../async-util';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { hasWorkingSetTimeout, safeDelay, softYield, yieldToEventLoop } from '../async-util';
 
 let passed = 0;
 let failed = 0;
@@ -36,7 +36,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -46,20 +47,21 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('异步原语回归测试');
 console.log('='.repeat(70));
 
 // ============================================================
 console.log('\n[1] yieldToEventLoop 能让出执行栈');
 {
-	let order: string[] = [];
+	const order: string[] = [];
 
 	const p = (async () => {
 		order.push('A');
@@ -133,7 +135,8 @@ console.log('\n[5] safeDelay 在 setTimeout 失效时不会永久挂起');
 
 		console.log(`    setTimeout 失效时 safeDelay(5000) 实际 ${ms}ms`);
 		assertTrue(ms < 1000, `★ 不会真的等 5 秒（实际 ${ms}ms）`);
-	} finally {
+	}
+	finally {
 		globalThis.setTimeout = originalSetTimeout;
 	}
 }
@@ -207,8 +210,9 @@ console.log('\n[8] 大量迭代让出的稳定性');
 	assertTrue(counter >= 0, '计数正常');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

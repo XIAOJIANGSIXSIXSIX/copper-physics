@@ -14,14 +14,14 @@
  */
 
 import type {
-	BoardSnapshot,
 	BoardOutline,
+	BoardSnapshot,
+	ComponentInfo,
 	CopperLayer,
-	TraceSegment,
-	ViaInfo,
 	PadInfo,
 	PourInfo,
-	ComponentInfo,
+	TraceSegment,
+	ViaInfo,
 } from './types';
 import { parsePolygonSource } from './geometry';
 import { organizeRings } from './polygon-holes';
@@ -55,8 +55,8 @@ async function readOutline(warnings: string[]): Promise<BoardOutline> {
 
 		if ((!lines || lines.length === 0) && (!arcs || arcs.length === 0)) {
 			warnings.push(
-				`板框层（layer ${BOARD_OUTLINE_LAYER}）上没读到任何图元。` +
-					`可能板框不是用线/圆弧画的，或层 ID 不同。`,
+				`板框层（layer ${BOARD_OUTLINE_LAYER}）上没读到任何图元。`
+				+ `可能板框不是用线/圆弧画的，或层 ID 不同。`,
 			);
 			return empty;
 		}
@@ -110,7 +110,8 @@ async function readOutline(warnings: string[]): Promise<BoardOutline> {
 		}
 
 		return { points: pts, bbox: { minX, minY, maxX, maxY } };
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`板框读取失败：${String(e)}`);
 		return empty;
 	}
@@ -126,14 +127,15 @@ function chainEdgesIntoPolygon(
 	edges: Array<{ x1: number; y1: number; x2: number; y2: number; isArc: boolean; arcAngle?: number }>,
 	warnings: string[],
 ): number[][] {
-	if (edges.length === 0) return [];
+	if (edges.length === 0)
+		return [];
 
 	const TOL = 1; // 端点匹配容差 1mil
-	const used = new Array(edges.length).fill(false);
+	const used = Array.from({ length: edges.length }).fill(false);
 	const result: number[][] = [];
 
 	// 从第一条边开始串
-	let cur = 0;
+	const cur = 0;
 	used[cur] = true;
 	result.push([edges[cur].x1, edges[cur].y1]);
 	let endX = edges[cur].x2;
@@ -183,7 +185,8 @@ function chainEdgesIntoPolygon(
 		let found = -1;
 		let fromStart = true;
 		for (let i = 0; i < edges.length; i++) {
-			if (used[i]) continue;
+			if (used[i])
+				continue;
 			const e = edges[i];
 			if (Math.hypot(e.x1 - endX, e.y1 - endY) < TOL) {
 				found = i;
@@ -196,7 +199,8 @@ function chainEdgesIntoPolygon(
 				break;
 			}
 		}
-		if (found < 0) break;
+		if (found < 0)
+			break;
 
 		used[found] = true;
 		const e = edges[found];
@@ -205,7 +209,8 @@ function chainEdgesIntoPolygon(
 		endY = fromStart ? e.y2 : e.y1;
 
 		// 回到起点则闭合
-		if (Math.hypot(endX - result[0][0], endY - result[0][1]) < TOL) break;
+		if (Math.hypot(endX - result[0][0], endY - result[0][1]) < TOL)
+			break;
 	}
 
 	// 检查是否闭合
@@ -215,60 +220,12 @@ function chainEdgesIntoPolygon(
 		warnings.push('板框未闭合，几何判定可能不准');
 	}
 
-	const unusedCount = used.filter((x) => !x).length;
+	const unusedCount = used.filter(x => !x).length;
 	if (unusedCount > 0) {
 		warnings.push(`板框有 ${unusedCount} 条边未串入主轮廓（板内有开槽或分离图形）`);
 	}
 
 	return result;
-}
-
-/**
- * 把 EasyEDA 的 L/ARC 路径展开成折线
- *
- * EasyEDA 的圆弧格式：["L", x, y] 或 ["ARC", angle, x, y]
- * ARC 的 angle 是扫过角度（度），需要按步长采样成折线
- */
-function flattenOutline(source: any[]): number[][] {
-	const pts: number[][] = [];
-	let cx = 0;
-	let cy = 0;
-	let i = 0;
-
-	while (i < source.length) {
-		const tag = source[i];
-		if (tag === 'L') {
-			cx = source[i + 1];
-			cy = source[i + 2];
-			pts.push([cx, cy]);
-			i += 3;
-		} else if (tag === 'ARC') {
-			const angle = source[i + 1];
-			const ex = source[i + 2];
-			const ey = source[i + 3];
-			// 简化处理：圆弧按 5 度步长插值
-			const steps = Math.max(2, Math.ceil(Math.abs(angle) / 5));
-			for (let s = 1; s <= steps; s++) {
-				const t = s / steps;
-				// 线性插值（严格来说应做圆弧插值，但板框圆弧半径大、步长小，误差可接受）
-				// TODO: 用真实圆心做圆弧插值，精度更高
-				pts.push([cx + (ex - cx) * t, cy + (ey - cy) * t]);
-			}
-			cx = ex;
-			cy = ey;
-			i += 4;
-		} else if (Array.isArray(tag)) {
-			// 纯点
-			pts.push([tag[0], tag[1]]);
-			cx = tag[0];
-			cy = tag[1];
-			i += 1;
-		} else {
-			i += 1;
-		}
-	}
-
-	return pts;
 }
 
 /**
@@ -331,7 +288,8 @@ async function readStackup(warnings: string[]): Promise<CopperLayer[]> {
 					material: String(l.material ?? 'FR4'),
 				});
 				dielectricAccum = 0;
-			} else if (l.kind === 'dielectric') {
+			}
+			else if (l.kind === 'dielectric') {
 				const rawT = Number(l.thickness ?? 0);
 				const unit = String((stackup as any)?.unit ?? 'mm').toLowerCase();
 				const tMil = unit.includes('mil')
@@ -356,7 +314,8 @@ async function readStackup(warnings: string[]): Promise<CopperLayer[]> {
 		if (layers.length === 0) {
 			warnings.push('叠层里没找到铜层记录（kind 字段可能不是 copper/dielectric）');
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`叠层读取失败：${String(e)}，铜厚使用默认 1.37mil`);
 	}
 	return layers;
@@ -393,7 +352,8 @@ async function readTraces(warnings: string[]): Promise<TraceSegment[]> {
 				trueLengthMil: len,
 			});
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`直线读取失败：${String(e)}`);
 	}
 
@@ -424,7 +384,8 @@ async function readTraces(warnings: string[]): Promise<TraceSegment[]> {
 				});
 			}
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`圆弧读取失败：${String(e)}`);
 	}
 	if (arcCount > 0) {
@@ -441,7 +402,6 @@ async function readVias(warnings: string[], copperLayerIds: number[]): Promise<V
 	const maxLayer = copperLayerIds.length > 0 ? Math.max(...copperLayerIds) : 2;
 
 	let blindCount = 0;
-	let blindUnknown = 0;
 
 	try {
 		const vias = await eda.pcb_PrimitiveVia.getAll();
@@ -449,8 +409,10 @@ async function readVias(warnings: string[], copperLayerIds: number[]): Promise<V
 			// EPCB_PrimitiveViaType: VIA=0(通孔) / BLIND=1(盲埋孔) / SUTURE=2(缝合孔)
 			const typeNum = Number(v.getState_ViaType?.() ?? 0);
 			let kind: 'through' | 'blind' | 'suture' = 'through';
-			if (typeNum === 1) kind = 'blind';
-			else if (typeNum === 2) kind = 'suture';
+			if (typeNum === 1)
+				kind = 'blind';
+			else if (typeNum === 2)
+				kind = 'suture';
 
 			const blindName = v.getState_DesignRuleBlindViaName?.() ?? undefined;
 
@@ -458,7 +420,6 @@ async function readVias(warnings: string[], copperLayerIds: number[]): Promise<V
 				blindCount++;
 				// 平台不提供盲埋孔的起始/终止层，
 				// 只能标记为「层范围未知」，多层求解时跳过并警告
-				blindUnknown++;
 			}
 
 			out.push({
@@ -476,14 +437,15 @@ async function readVias(warnings: string[], copperLayerIds: number[]): Promise<V
 				layerRangeUnknown: kind === 'blind',
 			});
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`过孔读取失败：${String(e)}`);
 	}
 
 	if (blindCount > 0) {
 		warnings.push(
-			`检测到 ${blindCount} 个盲埋孔，但平台不提供其层范围（只有 designRuleBlindViaName）。` +
-				`多层求解时会跳过这些过孔，连通性判断可能偏保守。`,
+			`检测到 ${blindCount} 个盲埋孔，但平台不提供其层范围（只有 designRuleBlindViaName）。`
+			+ `多层求解时会跳过这些过孔，连通性判断可能偏保守。`,
 		);
 	}
 
@@ -535,19 +497,23 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 			let pins: any[] = [];
 			try {
 				pins = (await comp.getAllPins?.()) ?? [];
-			} catch {
+			}
+			catch {
 				continue;
 			}
 
 			for (const pin of pins) {
 				const id = String(pin.getState_PrimitiveId?.() ?? '');
-				if (id && seen.has(id)) continue;
-				if (id) seen.add(id);
+				if (id && seen.has(id))
+					continue;
+				if (id)
+					seen.add(id);
 
 				const x = Number(pin.getState_X?.());
 				const y = Number(pin.getState_Y?.());
 
-				if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+				if (!Number.isFinite(x) || !Number.isFinite(y))
+					continue;
 
 				// ---- 焊盘尺寸 ----
 				//
@@ -566,6 +532,14 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 				//    不受影响，但电流密度/栅格化的接触面积会算错。
 				const { w: padW, h: padH } = readPadSize(pin);
 
+				// 孔径：通孔焊盘才有
+				//   isThroughHole 原来只按 layerId===12 判断，
+				//   但有些封装用 layerId=12 却带 hole，有些反之。
+				//   用 getState_Hole() 有值作为更强的判据。
+				const hole = readPadHole(pin);
+				const layerIsMulti = Number(pin.getState_Layer?.()) === 12;
+				const isThroughHole = layerIsMulti || hole !== null;
+
 				out.push({
 					id,
 					net: pin.getState_Net?.() || undefined,
@@ -577,11 +551,13 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 					rotation: Number(pin.getState_Rotation?.() ?? 0),
 					componentDesignator: des,
 					padNumber: String(pin.getState_PadNumber?.() ?? ''),
-					isThroughHole: Number(pin.getState_Layer?.()) === 12,
+					isThroughHole,
+					holeDiameterMil: hole?.diameterMil,
 				});
 			}
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`器件焊盘读取失败：${String(e)}`);
 	}
 
@@ -605,7 +581,8 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 
 			for (const it of items as any[]) {
 				const id = String(it.primitiveId ?? '');
-				if (!id || seen.has(id)) continue;
+				if (!id || seen.has(id))
+					continue;
 				seen.add(id);
 
 				const bb = it.bbox;
@@ -615,10 +592,10 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 				const bottom = Number(bb?.bottom);
 
 				if (
-					!Number.isFinite(left) ||
-					!Number.isFinite(right) ||
-					!Number.isFinite(top) ||
-					!Number.isFinite(bottom)
+					!Number.isFinite(left)
+					|| !Number.isFinite(right)
+					|| !Number.isFinite(top)
+					|| !Number.isFinite(bottom)
 				) {
 					continue;
 				}
@@ -637,7 +614,8 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 					isThroughHole: Number(it.layerId) === 12,
 				});
 			}
-		} catch {
+		}
+		catch {
 			/* 独立焊盘读取失败不影响主流程 */
 		}
 	}
@@ -671,7 +649,8 @@ async function checkDocumentType(): Promise<{ ok: boolean; message: string }> {
 		}
 
 		// PCB = 3，完全支持
-		if (type === 3) return { ok: true, message: '' };
+		if (type === 3)
+			return { ok: true, message: '' };
 
 		// PCB 2D 预览：部分可用，放行但警告
 		if (type === 12) {
@@ -683,25 +662,26 @@ async function checkDocumentType(): Promise<{ ok: boolean; message: string }> {
 
 		// 其他类型：明确警告
 		const typeNames: Record<number, string> = {
-			15: 'PCB 3D 预览',
-			1: '原理图图页',
-			2: '元件符号',
-			4: '封装',
-			26: '面板',
-			27: '面板 3D 预览',
+			'15': 'PCB 3D 预览',
+			'1': '原理图图页',
+			'2': '元件符号',
+			'4': '封装',
+			'26': '面板',
+			'27': '面板 3D 预览',
 			'-1': '开始页',
-			0: '空白页',
-			5: '工程',
+			'0': '空白页',
+			'5': '工程',
 		};
 		const name = typeNames[type] ?? `类型 ${type}`;
 
 		return {
 			ok: false,
 			message:
-				`当前文档是「${name}」（${title}），不是 PCB 编辑页。` +
-				`本扩展需要在 PCB 文档上运行 —— 请先打开 PCB 再试。`,
+				`当前文档是「${name}」（${title}），不是 PCB 编辑页。`
+				+ `本扩展需要在 PCB 文档上运行 —— 请先打开 PCB 再试。`,
 		};
-	} catch {
+	}
+	catch {
 		return { ok: true, message: '' }; // 检查失败不阻断
 	}
 }
@@ -736,7 +716,8 @@ async function timed<T>(
 			console.log(`[CopperPhysics] ⚠ ${label} 较慢 ${dt}ms`);
 		}
 		return r;
-	} catch (e) {
+	}
+	catch (e) {
 		console.error(`[CopperPhysics] ✗ ${label} 失败 ${Date.now() - t0}ms:`, e);
 		return null;
 	}
@@ -754,7 +735,7 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 			const pourName = String(p.getState_PourName?.() ?? '');
 
 			// 尝试拿实际铜皮几何
-			let fillPolygons: number[][][] = [];
+			const fillPolygons: number[][][] = [];
 			let hasFill = false;
 			try {
 				const copperRegion = await p.getCopperRegion?.();
@@ -784,19 +765,21 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 						if (islands.length > 1) {
 							const holeCount = islands.reduce((s, i) => s + i.holes.length, 0);
 							warnings.push(
-								`铺铜 ${pourName || id}：${allRings.length} 个环 → ` +
-									`${islands.length} 个铜岛，${holeCount} 个孔洞`,
+								`铺铜 ${pourName || id}：${allRings.length} 个环 → `
+								+ `${islands.length} 个铜岛，${holeCount} 个孔洞`,
 							);
 						}
 					}
 				}
-			} catch (e) {
+			}
+			catch (e) {
 				warnings.push(`铺铜 ${pourName || id} 的实铜几何读取失败：${String(e)}`);
 			}
 
 			out.push({ id, net, layerId, pourName, fillPolygons, hasFill });
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`铺铜读取失败：${String(e)}`);
 	}
 	return out;
@@ -869,14 +852,19 @@ function readPadSize(pin: any): { w: number; h: number } {
 				let maxX = -Infinity;
 				let maxY = -Infinity;
 				for (const [x, y] of pts) {
-					if (x < minX) minX = x;
-					if (y < minY) minY = y;
-					if (x > maxX) maxX = x;
-					if (y > maxY) maxY = y;
+					if (x < minX)
+						minX = x;
+					if (y < minY)
+						minY = y;
+					if (x > maxX)
+						maxX = x;
+					if (y > maxY)
+						maxY = y;
 				}
 				const w = maxX - minX;
 				const h = maxY - minY;
-				if (w > 0 && h > 0) return { w, h };
+				if (w > 0 && h > 0)
+					return { w, h };
 			}
 			return { w: DEFAULT, h: DEFAULT };
 		}
@@ -887,7 +875,8 @@ function readPadSize(pin: any): { w: number; h: number } {
 		if (Number.isFinite(w) && w > 0) {
 			return { w, h: Number.isFinite(h) && h > 0 ? h : w };
 		}
-	} catch {
+	}
+	catch {
 		/* 忽略 */
 	}
 
@@ -903,7 +892,8 @@ function readPadSize(pin: any): { w: number; h: number } {
 function readPadHole(pin: any): { diameterMil: number; isPlated: boolean } | null {
 	try {
 		const hole = pin.getState_Hole?.();
-		if (!hole) return null;
+		if (!hole)
+			return null;
 
 		// 形态 1：{ diameter }
 		if (typeof hole === 'object') {
@@ -927,7 +917,8 @@ function readPadHole(pin: any): { diameterMil: number; isPlated: boolean } | nul
 		if (Number.isFinite(d) && d > 0) {
 			return { diameterMil: d, isPlated: true };
 		}
-	} catch {
+	}
+	catch {
 		/* 忽略 */
 	}
 	return null;
@@ -973,19 +964,23 @@ function extractPolygonRings(f: any): number[][][] {
 	const out: number[][][] = [];
 
 	const complex = f?.path ?? f?.complexPolygon;
-	if (!complex) return out;
+	if (!complex)
+		return out;
 
 	// IPCB_ComplexPolygon 有 getSourceStrictComplex() 返回各环的 source 数组
 	let rings: any[] = [];
 	try {
 		if (typeof complex.getSourceStrictComplex === 'function') {
 			const strict = complex.getSourceStrictComplex();
-			if (Array.isArray(strict)) rings = strict;
-		} else if (typeof complex.getSource === 'function') {
+			if (Array.isArray(strict))
+				rings = strict;
+		}
+		else if (typeof complex.getSource === 'function') {
 			const src = complex.getSource();
 			rings = Array.isArray(src) ? (Array.isArray(src[0]) ? src : [src]) : [];
 		}
-	} catch {
+	}
+	catch {
 		return out;
 	}
 
@@ -1003,9 +998,11 @@ function extractPolygonRings(f: any): number[][][] {
 	const POUR_UNIT_TO_MIL = 10;
 
 	for (const ring of rings) {
-		if (!Array.isArray(ring) || ring.length === 0) continue;
+		if (!Array.isArray(ring) || ring.length === 0)
+			continue;
 		const parsed = parsePolygonSource(ring as any, false);
-		if (parsed.length < 3) continue;
+		if (parsed.length < 3)
+			continue;
 
 		// ×10 换算成 mil
 		for (const pt of parsed) {
@@ -1034,7 +1031,8 @@ async function readComponents(warnings: string[]): Promise<ComponentInfo[]> {
 				for (const p of (pins as any[]) ?? []) {
 					padIds.push(String(p.getState_PrimitiveId?.() ?? ''));
 				}
-			} catch {
+			}
+			catch {
 				/* 允许失败，焊盘会从 findPrimitives 补 */
 			}
 
@@ -1051,7 +1049,8 @@ async function readComponents(warnings: string[]): Promise<ComponentInfo[]> {
 				padIds,
 			});
 		}
-	} catch (e) {
+	}
+	catch (e) {
 		warnings.push(`器件读取失败：${String(e)}`);
 	}
 	return out;
@@ -1103,23 +1102,23 @@ export async function captureBoard(
 	}
 
 	onProgress?.('读取板框', 5);
-	const outline =
-		(await timed(readOutline(warnings), 8000, '读取板框')) ?? {
+	const outline
+		= (await timed(readOutline(warnings), 8000, '读取板框')) ?? {
 			points: [],
 			bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
 		};
 
 	onProgress?.('读取叠层', 15);
-	const copperLayers =
-		(await timed(readStackup(warnings), 8000, '读取叠层')) ?? [];
+	const copperLayers
+		= (await timed(readStackup(warnings), 8000, '读取叠层')) ?? [];
 
 	onProgress?.('读取走线', 30);
 	const traces = (await timed(readTraces(warnings), 15000, '读取走线')) ?? [];
 
 	onProgress?.('读取过孔', 45);
-	const copperLayerIds = copperLayers.map((l) => l.id);
-	const vias =
-		(await timed(readVias(warnings, copperLayerIds), 10000, '读取过孔')) ?? [];
+	const copperLayerIds = copperLayers.map(l => l.id);
+	const vias
+		= (await timed(readVias(warnings, copperLayerIds), 10000, '读取过孔')) ?? [];
 
 	onProgress?.('读取焊盘', 60);
 	const pads = (await timed(readPads(warnings), 20000, '读取焊盘')) ?? [];
@@ -1128,13 +1127,13 @@ export async function captureBoard(
 	const pours = (await timed(readPours(warnings), 15000, '读取铺铜')) ?? [];
 
 	onProgress?.('读取器件', 92);
-	const components =
-		(await timed(readComponents(warnings), 12000, '读取器件')) ?? [];
+	const components
+		= (await timed(readComponents(warnings), 12000, '读取器件')) ?? [];
 
 	onProgress?.('完成', 100);
 	console.log(
-		`[CopperPhysics] ===== captureBoard 结束 ${Date.now() - t0}ms ` +
-			`(器件${components.length} 焊盘${pads.length} 走线${traces.length} 过孔${vias.length} 铺铜${pours.length}) =====`,
+		`[CopperPhysics] ===== captureBoard 结束 ${Date.now() - t0}ms `
+		+ `(器件${components.length} 焊盘${pads.length} 走线${traces.length} 过孔${vias.length} 铺铜${pours.length}) =====`,
 	);
 
 	// 基本信息校验：宁可显式报错，也不要让后续算出错误数字
@@ -1147,11 +1146,12 @@ export async function captureBoard(
 
 	// 尝试拿工程名，失败不影响主流程
 	let projectName = '';
-	let documentName = '';
+	const documentName = '';
 	try {
 		const info = await eda.dmt_Project.getCurrentProjectInfo?.();
 		projectName = (info as any)?.friendlyName ?? '';
-	} catch {
+	}
+	catch {
 		/* 忽略 */
 	}
 

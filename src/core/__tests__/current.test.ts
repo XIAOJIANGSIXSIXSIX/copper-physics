@@ -10,14 +10,14 @@
  *  6. IPC-2152 温升公式
  */
 
-import {
-	distanceToPolygonEdge,
-	localWidth,
-	computeCurrentDensity,
-	normalizeDensityField,
-	estimateTemperatureRise,
-} from '../current';
 import type { SimplePolygon } from '../geometry';
+import {
+	computeCurrentDensity,
+	distanceToPolygonEdge,
+	estimateTemperatureRise,
+	localWidth,
+	normalizeDensityField,
+} from '../current';
 
 let passed = 0;
 let failed = 0;
@@ -26,7 +26,8 @@ function assertTrue(cond: boolean, msg: string): void {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -37,13 +38,14 @@ function assertClose(a: number, b: number, tol: number, msg: string): void {
 	if (d <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toFixed(4)} ≈ ${b.toFixed(4)})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a.toFixed(4)}, 期望 ${b.toFixed(4)}, 差 ${d.toFixed(4)}`);
 	}
 }
 
-console.log('\n' + '='.repeat(66));
+console.log(`\n${'='.repeat(66)}`);
 console.log('电流密度场验证');
 console.log('='.repeat(66));
 
@@ -238,9 +240,12 @@ console.log('\n[5] 对数归一化');
 	let minN = 255;
 	let maxN = 0;
 	for (let i = 0; i < norm.length; i++) {
-		if (norm[i] === 255) continue;
-		if (norm[i] < minN) minN = norm[i];
-		if (norm[i] > maxN) maxN = norm[i];
+		if (norm[i] === 255)
+			continue;
+		if (norm[i] < minN)
+			minN = norm[i];
+		if (norm[i] > maxN)
+			maxN = norm[i];
 	}
 	console.log(`    有铜区域归一化范围 [${minN}, ${maxN}]`);
 	assertTrue(maxN === 254, '最大归一化值为 254');
@@ -348,7 +353,8 @@ console.log('\n[8] 拐角识别（S8 修复验证）');
 			const d = r.density[i];
 			if (d > 0) {
 				const w = 1.0 / (d * (1.37 * 0.0254) * 0.0254);
-				if (w < cornerWidth) cornerWidth = w;
+				if (w < cornerWidth)
+					cornerWidth = w;
 			}
 		}
 	}
@@ -365,7 +371,7 @@ console.log('\n[8] 拐角识别（S8 修复验证）');
 	assertTrue(armWidth > 5, `最窄处宽度合理（${armWidth.toFixed(1)}mil）`);
 }
 
-console.log('\n' + '='.repeat(66));
+console.log(`\n${'='.repeat(66)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(66));
 

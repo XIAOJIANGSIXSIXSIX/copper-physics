@@ -11,13 +11,13 @@
  *   M1  振动马达   Current Rating: 80mA
  */
 
-import {
-	parseCurrentToMA,
-	extractComponentCurrents,
-	computeCurrentBudget,
-	formatCurrentBudget,
-} from '../current-budget';
 import type { BoardSnapshot, ComponentInfo, PadInfo } from '../types';
+import {
+	computeCurrentBudget,
+	extractComponentCurrents,
+	formatCurrentBudget,
+	parseCurrentToMA,
+} from '../current-budget';
 
 let passed = 0;
 let failed = 0;
@@ -26,7 +26,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -36,7 +37,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (Math.abs(a - b) <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a} ≈ ${b})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a}, 期望 ${b}`);
 	}
@@ -46,7 +48,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -112,7 +115,7 @@ function makeBoard(components: ComponentInfo[], pads: PadInfo[]): BoardSnapshot 
 	};
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('L4 电流预算测试');
 console.log('='.repeat(70));
 
@@ -138,7 +141,8 @@ console.log('\n[1] 电流字符串解析');
 		const got = parseCurrentToMA(input);
 		if (expected === null) {
 			assertEqual(got, null, label);
-		} else {
+		}
+		else {
 			assertClose(got ?? -999, expected, Math.max(0.001, expected * 0.01), label);
 		}
 	}
@@ -169,11 +173,11 @@ console.log('\n[2] 从真实器件属性提取电流');
 
 	assertEqual(currents.length, 2, 'ESP32-C6 提取到 2 个电流属性');
 	assertTrue(
-		currents.some((c) => c.propertyKey === 'Receive  Current' && c.currentMA === 71),
+		currents.some(c => c.propertyKey === 'Receive  Current' && c.currentMA === 71),
 		'Receive Current = 71mA（注意键名有两个空格）',
 	);
 	assertTrue(
-		currents.some((c) => c.propertyKey === 'Send  Current' && c.currentMA === 354),
+		currents.some(c => c.propertyKey === 'Send  Current' && c.currentMA === 354),
 		'Send Current = 354mA',
 	);
 
@@ -288,14 +292,14 @@ console.log('\n[3] 完整电流预算（模拟 SMARTBAND-C6）');
 	}
 
 	// U2 的 Output Current 应被识别为 capability 并排除
-	const u2Source = budget.sources.find((s) => s.designator === 'U2');
+	const u2Source = budget.sources.find(s => s.designator === 'U2');
 	if (u2Source) {
 		assertEqual(u2Source.kind, 'capability', '★ U2 的 Output Current 分类为 capability（供电能力）');
 	}
 
 	// 待机电流不应计入（默认）
 	assertTrue(
-		!budget.sources.some((s) => s.designator === 'U6' && s.net === '3V3'),
+		!budget.sources.some(s => s.designator === 'U6' && s.net === '3V3'),
 		'加速度计的待机电流默认不计入',
 	);
 }
@@ -349,8 +353,9 @@ console.log('\n[6] 无数据时的降级');
 	assertTrue(text.includes('--current'), '报告建议用 --current 手工指定');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

@@ -23,7 +23,8 @@ if (!existsSync(esbuild)) {
 }
 
 const outDir = join(ROOT, 'build');
-if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
+if (!existsSync(outDir))
+	mkdirSync(outDir, { recursive: true });
 
 const suites = [
 	{ name: 'snapshot', desc: '板级快照读取（官方 API 契约）' },
@@ -51,7 +52,7 @@ let totalPassed = 0;
 let totalFailed = 0;
 const results = [];
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('Copper Physics · 全量测试');
 console.log('='.repeat(70));
 
@@ -75,7 +76,8 @@ for (const s of suites) {
 			[src, '--bundle', '--platform=node', '--format=esm', `--outfile=${out}`, '--log-level=error'],
 			{ stdio: 'pipe' },
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		console.error(`  打包失败：${e.message}`);
 		totalFailed++;
 		results.push({ name: s.name, ok: false, reason: '打包失败' });
@@ -87,15 +89,18 @@ for (const s of suites) {
 	let ok = true;
 	try {
 		output = execFileSync(process.execPath, [out], { encoding: 'utf-8', stdio: 'pipe' });
-	} catch (e) {
+	}
+	catch (e) {
 		ok = false;
 		output = (e.stdout ?? '') + (e.stderr ?? '');
 	}
 
 	// 打印输出（去掉重复的分隔线）
 	for (const line of output.split('\n')) {
-		if (line.includes('=' .repeat(66)) || line.includes('='.repeat(70))) continue;
-		if (line.trim()) console.log(line);
+		if (line.includes('='.repeat(66)) || line.includes('='.repeat(70)))
+			continue;
+		if (line.trim())
+			console.log(line);
 	}
 
 	// 解析结果
@@ -106,14 +111,16 @@ for (const s of suites) {
 		totalPassed += p;
 		totalFailed += f;
 		results.push({ name: s.name, ok: f === 0, passed: p, failed: f });
-	} else {
+	}
+	else {
 		results.push({ name: s.name, ok, reason: '无法解析结果' });
-		if (!ok) totalFailed++;
+		if (!ok)
+			totalFailed++;
 	}
 }
 
 // 汇总
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('汇总');
 console.log('='.repeat(70));
 for (const r of results) {
@@ -123,6 +130,6 @@ for (const r of results) {
 }
 console.log('');
 console.log(`  总计：${totalPassed} 通过，${totalFailed} 失败`);
-console.log('='.repeat(70) + '\n');
+console.log(`${'='.repeat(70)}\n`);
 
 process.exit(totalFailed > 0 ? 1 : 0);

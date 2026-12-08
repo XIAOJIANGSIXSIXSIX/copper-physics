@@ -5,15 +5,14 @@
  * 这个脚本跑多个场景，输出表格化的对比结果。
  */
 
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { runDiagnostics } from '../core/diagnostics';
-import { computeCurrentBudget } from '../core/current-budget';
-import { solveIRDrop } from '../core/ir';
-import { computeCurrentDensity, estimateTemperatureRise } from '../core/current';
-import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
-import { deserializeSnapshot } from '../core/snapshot-io';
 import type { BoardSnapshot } from '../core/types';
+import * as fs from 'node:fs';
+import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
+import { computeCurrentDensity, estimateTemperatureRise } from '../core/current';
+import { computeCurrentBudget } from '../core/current-budget';
+import { runDiagnostics } from '../core/diagnostics';
+import { solveIRDrop } from '../core/ir';
+import { deserializeSnapshot } from '../core/snapshot-io';
 
 /** 演示场景 */
 interface DemoScenario {
@@ -76,10 +75,10 @@ async function main() {
 
 	// 最严重的几条
 	const worst = report.findings
-		.filter((f) => f.severity !== 'info')
+		.filter(f => f.severity !== 'info')
 		.sort((a, b) => {
-			const aVal = parseFloat(String(a.measured ?? '0'));
-			const bVal = parseFloat(String(b.measured ?? '0'));
+			const aVal = Number.parseFloat(String(a.measured ?? '0'));
+			const bVal = Number.parseFloat(String(b.measured ?? '0'));
 			return bVal - aVal;
 		})
 		.slice(0, 5);
@@ -118,11 +117,12 @@ async function main() {
 		console.log('来源明细：');
 		for (const s of budget.sources.slice(0, 8)) {
 			console.log(
-				`  ${s.designator.padEnd(6)} → ${(s.net ?? '(未归属)').padEnd(12)} ` +
-					`${s.currentMA.toFixed(1).padStart(8)} mA  "${s.propertyKey}" = "${s.rawValue}"`,
+				`  ${s.designator.padEnd(6)} → ${(s.net ?? '(未归属)').padEnd(12)} `
+				+ `${s.currentMA.toFixed(1).padStart(8)} mA  "${s.propertyKey}" = "${s.rawValue}"`,
 			);
 		}
-	} else {
+	}
+	else {
 		console.log('未能提取到电流数据（器件属性里没有电流字段）');
 	}
 	console.log('');
@@ -164,7 +164,8 @@ async function main() {
 		console.log(`  铜节点      ${ir.gridInfo.copperNodes}`);
 		console.log(`  迭代        ${ir.solverInfo.iterations}`);
 		console.log(`  收敛        ${ir.solverInfo.converged ? '是' : '否'}（真实残差 ${ir.solverInfo.residual.toExponential(2)}）`);
-	} else {
+	}
+	else {
 		console.log(`分析失败: ${ir.error?.split('\n')[0]}`);
 		console.log('');
 		console.log('（这是预期行为：源汇不连通时明确报错，而不是给出错误的压降）');
@@ -180,14 +181,16 @@ async function main() {
 	console.log('');
 
 	const warnings: string[] = [];
-	const netPours = board.pours.filter((p) => p.net === mainNet && p.hasFill);
+	const netPours = board.pours.filter(p => p.net === mainNet && p.hasFill);
 	let targetLayer = 1;
 	if (netPours.length > 0) {
 		targetLayer = netPours[0].layerId;
-	} else {
+	}
+	else {
 		const layerW = new Map<number, number>();
 		for (const t of board.traces) {
-			if (t.net !== mainNet) continue;
+			if (t.net !== mainNet)
+				continue;
 			layerW.set(t.layerId, (layerW.get(t.layerId) ?? 0) + t.widthMil);
 		}
 		let best = 0;
@@ -207,7 +210,7 @@ async function main() {
 	let dens: ReturnType<typeof computeCurrentDensity> | null = null;
 
 	if (polys.length > 0 && bounds) {
-		const layerInfo = board.copperLayers.find((l) => l.id === targetLayer);
+		const layerInfo = board.copperLayers.find(l => l.id === targetLayer);
 		const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
 		const isInner = targetLayer >= 15;
 		const margin = 7.87 * 2;
@@ -248,7 +251,8 @@ async function main() {
 				console.log(`    (${h.x.toFixed(0)}, ${h.y.toFixed(0)})  ${h.density.toFixed(1)} A/mm²  宽 ${h.widthMil.toFixed(1)}mil`);
 			}
 		}
-	} else {
+	}
+	else {
 		console.log(`网络 ${mainNet} 在层 ${targetLayer} 上没有铜几何`);
 	}
 	console.log('');

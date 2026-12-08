@@ -7,12 +7,12 @@
  * 解决了「云端工程不方便导出 eprj3」的问题。
  */
 
+import type { BoardSnapshot } from '../types';
 import {
-	serializeSnapshot,
 	deserializeSnapshot,
 	looksLikeSnapshot,
+	serializeSnapshot,
 } from '../snapshot-io';
-import type { BoardSnapshot } from '../types';
 
 let passed = 0;
 let failed = 0;
@@ -21,7 +21,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -31,7 +32,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -152,7 +154,7 @@ function makeBoard(): BoardSnapshot {
 				designator: 'C1',
 				name: '10uF',
 				otherProperty: {
-					Value: '10uF',
+					'Value': '10uF',
 					'LCSC Part Name': '10uF ±10% 10V',
 					'Voltage Rating': '10V',
 				},
@@ -168,7 +170,7 @@ function makeBoard(): BoardSnapshot {
 	};
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('快照 JSON 序列化测试');
 console.log('='.repeat(70));
 
@@ -258,7 +260,8 @@ console.log('\n[5] 错误处理');
 	let threw = false;
 	try {
 		deserializeSnapshot('not json at all');
-	} catch (e) {
+	}
+	catch (e) {
 		threw = true;
 		console.log(`    非 JSON：${String(e).slice(0, 60)}`);
 	}
@@ -268,7 +271,8 @@ console.log('\n[5] 错误处理');
 	threw = false;
 	try {
 		deserializeSnapshot('{"_format":"something-else","data":1}');
-	} catch (e) {
+	}
+	catch (e) {
 		threw = true;
 		console.log(`    错误格式：${String(e).slice(0, 80)}`);
 	}
@@ -278,7 +282,8 @@ console.log('\n[5] 错误处理');
 	threw = false;
 	try {
 		deserializeSnapshot('{"_format":"copper-physics-snapshot","_version":999,"board":{}}');
-	} catch (e) {
+	}
+	catch (e) {
 		threw = true;
 		console.log(`    版本过新：${String(e).slice(0, 80)}`);
 	}
@@ -290,7 +295,8 @@ console.log('\n[5] 错误处理');
 		deserializeSnapshot(
 			'{"_format":"copper-physics-snapshot","_version":1,"board":{"outline":{"bbox":{}}}}',
 		);
-	} catch (e) {
+	}
+	catch (e) {
 		threw = true;
 		console.log(`    缺字段：${String(e).slice(0, 60)}`);
 	}
@@ -355,8 +361,9 @@ console.log('\n[7] 体积检查（真实板规模）');
 	assertEqual(back.vias.length, 76, '76 过孔完整往返');
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 
-if (failed > 0) process.exit(1);
+if (failed > 0)
+	process.exit(1);

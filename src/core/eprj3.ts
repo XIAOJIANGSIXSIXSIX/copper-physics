@@ -35,20 +35,20 @@
  * - 盲埋孔的层范围从 `ruleName` 查设计规则表，本适配器暂时按通孔处理
  */
 
+import type {
+	BoardOutline,
+	BoardSnapshot,
+	ComponentInfo,
+	CopperLayer,
+	PadInfo,
+	PourInfo,
+	TraceSegment,
+	ViaInfo,
+	ViaKind,
+} from './types';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ringsToPolygons } from './polygon-holes';
-import type {
-	BoardSnapshot,
-	BoardOutline,
-	CopperLayer,
-	TraceSegment,
-	ViaInfo,
-	PadInfo,
-	PourInfo,
-	ComponentInfo,
-	ViaKind,
-} from './types';
 
 /** eprj3 记录：外壳 + 载荷 */
 interface Eprj3Record {
@@ -117,9 +117,12 @@ function isCopperLayer(layerId: number): boolean {
 
 /** 层号的物理顺序（用于排序：顶层 → 内层 → 底层） */
 function layerPhysicalOrder(layerId: number): number {
-	if (layerId === 1) return 0; // 顶层
-	if (layerId >= 15 && layerId <= 46) return layerId - 14; // 内层 1..32
-	if (layerId === 2) return 100; // 底层
+	if (layerId === 1)
+		return 0; // 顶层
+	if (layerId >= 15 && layerId <= 46)
+		return layerId - 14; // 内层 1..32
+	if (layerId === 2)
+		return 100; // 底层
 	return 500; // 其它
 }
 
@@ -132,15 +135,18 @@ function layerPhysicalOrder(layerId: number): number {
  */
 function parseRecord(line: string): Eprj3Record | null {
 	const trimmed = line.trim();
-	if (!trimmed) return null;
+	if (!trimmed)
+		return null;
 
 	// 去掉行尾的 `|`
 	let body = trimmed;
-	if (body.endsWith('|')) body = body.slice(0, -1);
+	if (body.endsWith('|'))
+		body = body.slice(0, -1);
 
 	// 找 `||` 分界
 	const sep = body.indexOf('||');
-	if (sep < 0) return null;
+	if (sep < 0)
+		return null;
 
 	const headStr = body.slice(0, sep);
 	const dataStr = body.slice(sep + 2);
@@ -149,12 +155,14 @@ function parseRecord(line: string): Eprj3Record | null {
 	let data: any;
 	try {
 		head = JSON.parse(headStr);
-	} catch {
+	}
+	catch {
 		return null;
 	}
 	try {
 		data = JSON.parse(dataStr);
-	} catch {
+	}
+	catch {
 		// 载荷解析失败：可能是空对象或格式异常，用空对象兜底
 		data = {};
 	}
@@ -190,7 +198,8 @@ export function parseEprj3Document(filePath: string): {
 
 	for (const line of lines) {
 		const rec = parseRecord(line);
-		if (!rec) continue;
+		if (!rec)
+			continue;
 
 		if (rec.type === 'DOCHEAD') {
 			if (seenAnyDoc) {
@@ -205,7 +214,8 @@ export function parseEprj3Document(filePath: string): {
 			continue;
 		}
 
-		if (inTargetDoc) records.push(rec);
+		if (inTargetDoc)
+			records.push(rec);
 	}
 
 	return { docType, docUuid, records };
@@ -226,17 +236,18 @@ export function readEprj3Project(projectPath: string): BoardSnapshot {
 	if (stat.isFile()) {
 		// 直接给了文件
 		pcbFile = projectPath;
-	} else {
+	}
+	else {
 		// 给了文件夹：找 .epcb2
 		const entries = fs.readdirSync(projectPath, { withFileTypes: true });
 		const candidates = entries
-			.filter((e) => e.isFile() && /\.epcb2?$/i.test(e.name))
-			.map((e) => path.join(projectPath, e.name));
+			.filter(e => e.isFile() && /\.epcb2?$/i.test(e.name))
+			.map(e => path.join(projectPath, e.name));
 
 		if (candidates.length === 0) {
 			throw new Error(
-				`在 ${projectPath} 里找不到 .epcb2 文件。\n` +
-					`eprj3 是文件夹工程，PCB 文档通常是 *.epcb2。`,
+				`在 ${projectPath} 里找不到 .epcb2 文件。\n`
+				+ `eprj3 是文件夹工程，PCB 文档通常是 *.epcb2。`,
 			);
 		}
 		if (candidates.length > 1) {
@@ -247,19 +258,20 @@ export function readEprj3Project(projectPath: string): BoardSnapshot {
 		pcbFile = candidates[0];
 	}
 
-	const { docType, docUuid, records } = parseEprj3Document(pcbFile);
+	const { docType, docUuid: _docUuid, records } = parseEprj3Document(pcbFile);
 
 	if (records.length === 0) {
 		throw new Error(
-			`${pcbFile} 里没读到有效记录（docType=${docType || '空'}）。` +
-				`请确认这是 eprj3 格式的 PCB 文档。`,
+			`${pcbFile} 里没读到有效记录（docType=${docType || '空'}）。`
+			+ `请确认这是 eprj3 格式的 PCB 文档。`,
 		);
 	}
 
 	// ---- 按类型分组 ----
 	const byType = new Map<string, Eprj3Record[]>();
 	for (const r of records) {
-		if (!byType.has(r.type)) byType.set(r.type, []);
+		if (!byType.has(r.type))
+			byType.set(r.type, []);
 		byType.get(r.type)!.push(r);
 	}
 
@@ -291,6 +303,12 @@ export function readEprj3Project(projectPath: string): BoardSnapshot {
 	// ---- 器件 ----
 	const components = readComponents(get('COMPONENT'), get('ATTR'), warnings);
 
+	// 解析耗时（诊断用：文件放在网络盘或文件很大时会明显变慢）
+	const elapsedMs = Date.now() - t0;
+	if (elapsedMs > 2000) {
+		warnings.push(`eprj3 解析耗时 ${elapsedMs}ms（文件较大，或工程在网络盘上）`);
+	}
+
 	return {
 		timestamp: Date.now(),
 		projectName: path.basename(path.dirname(pcbFile)) || path.basename(projectPath),
@@ -313,7 +331,8 @@ function readLayers(layerRecords: Eprj3Record[], warnings: string[]): CopperLaye
 	for (const r of layerRecords) {
 		const d = r.data;
 		const layerId = Number(d.layerId ?? d.code ?? 0);
-		if (!isCopperLayer(layerId)) continue;
+		if (!isCopperLayer(layerId))
+			continue;
 
 		// 厚度单位：官方 LAYER 行的 thickness 单位需确认，这里按 mil 处理
 		// （PCB 域统一 mil，但叠层厚度历史上可能是 mm）
@@ -387,7 +406,8 @@ function readOutline(
 	if (pts.length < 3) {
 		for (const r of polyRecords) {
 			const d = r.data;
-			if (Number(d.layerId) !== 11 && d.polyType !== 'BOARD_OUTLINE') continue;
+			if (Number(d.layerId) !== 11 && d.polyType !== 'BOARD_OUTLINE')
+				continue;
 			const p = polygonToPoints(d.path ?? d.points);
 			if (p.length >= 3) {
 				pts = p;
@@ -406,10 +426,14 @@ function readOutline(
 	let maxX = -Infinity;
 	let maxY = -Infinity;
 	for (const [x, y] of pts) {
-		if (x < minX) minX = x;
-		if (y < minY) minY = y;
-		if (x > maxX) maxX = x;
-		if (y > maxY) maxY = y;
+		if (x < minX)
+			minX = x;
+		if (y < minY)
+			minY = y;
+		if (x > maxX)
+			maxX = x;
+		if (y > maxY)
+			maxY = y;
 	}
 
 	return { points: pts, bbox: { minX, minY, maxX, maxY } };
@@ -425,7 +449,8 @@ function readOutline(
  *   - 对象：{ points: [...] } 或 { path: [...] }
  */
 function polygonToPoints(raw: any): number[][] {
-	if (!raw) return [];
+	if (!raw)
+		return [];
 
 	// 形态 1：直接是点数组
 	if (Array.isArray(raw) && raw.length > 0 && Array.isArray(raw[0])) {
@@ -436,8 +461,10 @@ function polygonToPoints(raw: any): number[][] {
 
 	// 形态 2：对象里嵌 points / path
 	if (typeof raw === 'object' && !Array.isArray(raw)) {
-		if (Array.isArray(raw.points)) return polygonToPoints(raw.points);
-		if (Array.isArray(raw.path)) return polygonToPoints(raw.path);
+		if (Array.isArray(raw.points))
+			return polygonToPoints(raw.points);
+		if (Array.isArray(raw.path))
+			return polygonToPoints(raw.path);
 		if (Array.isArray(raw.dots)) {
 			return raw.dots
 				.filter((d: any) => d && Number.isFinite(d.x) && Number.isFinite(d.y))
@@ -506,7 +533,8 @@ function parseSourceArray(source: any[]): number[][] {
 				// x y ARC angle endX endY —— 圆弧简化成直线到终点
 				const ex = Number(source[i + 4]);
 				const ey = Number(source[i + 5]);
-				if (Number.isFinite(ex) && Number.isFinite(ey)) pts.push([ex, ey]);
+				if (Number.isFinite(ex) && Number.isFinite(ey))
+					pts.push([ex, ey]);
 				i += 6;
 				continue;
 			}
@@ -525,14 +553,15 @@ function parseSourceArray(source: any[]): number[][] {
 function readTraces(
 	lineRecords: Eprj3Record[],
 	arcRecords: Eprj3Record[],
-	warnings: string[],
+	_warnings: string[],
 ): TraceSegment[] {
 	const out: TraceSegment[] = [];
 
 	for (const r of lineRecords) {
 		const d = r.data;
 		const layerId = Number(d.layerId ?? 0);
-		if (!isCopperLayer(layerId)) continue;
+		if (!isCopperLayer(layerId))
+			continue;
 
 		const x1 = Number(d.startX ?? 0);
 		const y1 = Number(d.startY ?? 0);
@@ -556,7 +585,8 @@ function readTraces(
 	for (const r of arcRecords) {
 		const d = r.data;
 		const layerId = Number(d.layerId ?? 0);
-		if (!isCopperLayer(layerId)) continue;
+		if (!isCopperLayer(layerId))
+			continue;
 
 		const x1 = Number(d.startX ?? 0);
 		const y1 = Number(d.startY ?? 0);
@@ -613,8 +643,10 @@ function readVias(
 		// viaType: 0=通孔 1=盲埋孔 2=缝合孔（官方枚举）
 		const typeNum = Number(d.viaType ?? 0);
 		let kind: ViaKind = 'through';
-		if (typeNum === 1) kind = 'blind';
-		else if (typeNum === 2) kind = 'suture';
+		if (typeNum === 1)
+			kind = 'blind';
+		else if (typeNum === 2)
+			kind = 'suture';
 
 		// ★ 关键：盲埋孔的层范围由 ruleName 指向的设计规则决定
 		//   这里先记录下来，层范围仍按通孔兜底（规则表解析留待后续）
@@ -632,7 +664,8 @@ function readVias(
 				// 查到了：用真实的起止层
 				fromLayerId = rule.staLayerId;
 				toLayerId = rule.endLayerId;
-			} else {
+			}
+			else {
 				// 查不到：按通孔兜底并标记
 				layerRangeUnknown = true;
 			}
@@ -654,15 +687,16 @@ function readVias(
 	}
 
 	if (blindCount > 0) {
-		const resolved = out.filter((v) => v.kind === 'blind' && !v.layerRangeUnknown).length;
+		const resolved = out.filter(v => v.kind === 'blind' && !v.layerRangeUnknown).length;
 		const unresolved = blindCount - resolved;
 
 		if (unresolved === 0) {
 			warnings.push(`${blindCount} 个盲埋孔的层范围已从设计规则表解析成功`);
-		} else {
+		}
+		else {
 			warnings.push(
-				`${blindCount} 个盲埋孔中 ${resolved} 个层范围已解析，` +
-					`${unresolved} 个因规则表缺失按通孔处理 —— 连通性判断可能偏乐观`,
+				`${blindCount} 个盲埋孔中 ${resolved} 个层范围已解析，`
+				+ `${unresolved} 个因规则表缺失按通孔处理 —— 连通性判断可能偏乐观`,
 			);
 		}
 	}
@@ -715,21 +749,24 @@ function readBlindViaRules(ruleRecords: Eprj3Record[]): Map<string, BlindViaRule
 					ruleType = String(arr[1]);
 					ruleName = String(arr[2]);
 				}
-			} catch {
+			}
+			catch {
 				/* ignore */
 			}
 		}
 
 		// 只关心 BLIND 类型
-		if (!ruleType.toUpperCase().includes('BLIND')) continue;
+		if (!ruleType.toUpperCase().includes('BLIND'))
+			continue;
 
 		// ruleContext 里找 blinds 数组
 		const ctx = r.data.ruleContext ?? r.data;
-		const blinds = ctx?.blinds ?? ctx?.['BLIND']?.blinds;
+		const blinds = ctx?.blinds ?? ctx?.BLIND?.blinds;
 
 		if (Array.isArray(blinds)) {
 			for (const b of blinds) {
-				if (!b) continue;
+				if (!b)
+					continue;
 				const name = String(b.name ?? ruleName ?? '');
 				const sta = Number(b.staLayerId);
 				const end = Number(b.endLayerId);
@@ -753,8 +790,10 @@ function readPadNets(padNetRecords: Eprj3Record[]): Map<string, string> {
 		const padNum = String(d.padNum ?? '');
 		const padId = String(d.padId ?? '');
 
-		if (padId) map.set(padId, net);
-		if (compId && padNum) map.set(`${compId}:${padNum}`, net);
+		if (padId)
+			map.set(padId, net);
+		if (compId && padNum)
+			map.set(`${compId}:${padNum}`, net);
 	}
 	return map;
 }
@@ -776,17 +815,22 @@ function readPads(
 		if (!net) {
 			net = padNets.get(r.id) ?? padNets.get(String(d.num ?? '')) ?? '';
 		}
-		if (!net) noNet++;
+		if (!net)
+			noNet++;
 
 		// 尺寸：defaultPad 里有 padType + width/height 或 diameter
 		const padDef = d.defaultPad ?? {};
 		let w = Number(padDef.width ?? 0);
 		let h = Number(padDef.height ?? 0);
 		const dia = Number(padDef.diameter ?? 0);
-		if (w <= 0 && dia > 0) w = dia;
-		if (h <= 0 && dia > 0) h = dia;
-		if (w <= 0) w = 20;
-		if (h <= 0) h = w;
+		if (w <= 0 && dia > 0)
+			w = dia;
+		if (h <= 0 && dia > 0)
+			h = dia;
+		if (w <= 0)
+			w = 20;
+		if (h <= 0)
+			h = w;
 
 		out.push({
 			id: r.id,
@@ -826,13 +870,17 @@ function readPours(
 		if (r.id.startsWith('[')) {
 			try {
 				const arr = JSON.parse(r.id);
-				if (Array.isArray(arr) && arr.length >= 2) parentId = String(arr[1]);
-			} catch {
+				if (Array.isArray(arr) && arr.length >= 2)
+					parentId = String(arr[1]);
+			}
+			catch {
 				/* ignore */
 			}
 		}
-		if (!parentId) continue;
-		if (!pouredByParent.has(parentId)) pouredByParent.set(parentId, []);
+		if (!parentId)
+			continue;
+		if (!pouredByParent.has(parentId))
+			pouredByParent.set(parentId, []);
 		pouredByParent.get(parentId)!.push(r);
 	}
 
@@ -860,11 +908,11 @@ function readPours(
 			if (Array.isArray(rawPath) && rawPath.length > 0 && Array.isArray(rawPath[0])) {
 				// 判断是「点数组」还是「环数组」
 				const first = rawPath[0];
-				const isRingList =
-					Array.isArray(first) &&
-					first.length > 0 &&
-					Array.isArray(first[0]) &&
-					typeof first[0][0] === 'number';
+				const isRingList
+					= Array.isArray(first)
+						&& first.length > 0
+						&& Array.isArray(first[0])
+						&& typeof first[0][0] === 'number';
 
 				if (isRingList) {
 					// 多环：组织成铜岛
@@ -897,10 +945,10 @@ function readPours(
 		});
 	}
 
-	if (pourRecords.length > 0 && out.every((p) => !p.hasFill)) {
+	if (pourRecords.length > 0 && out.every(p => !p.hasFill)) {
 		warnings.push(
-			`${pourRecords.length} 个铺铜边框都没有对应的 POURED 实铜记录。` +
-				`可能是工程里还没计算铺铜，或 POURED 数据在别的文档。`,
+			`${pourRecords.length} 个铺铜边框都没有对应的 POURED 实铜记录。`
+			+ `可能是工程里还没计算铺铜，或 POURED 数据在别的文档。`,
 		);
 	}
 
@@ -911,14 +959,16 @@ function readPours(
 function readComponents(
 	compRecords: Eprj3Record[],
 	attrRecords: Eprj3Record[],
-	warnings: string[],
+	_warnings: string[],
 ): ComponentInfo[] {
 	// ATTR 按 parentId 分组
 	const attrsByParent = new Map<string, Eprj3Record[]>();
 	for (const r of attrRecords) {
 		const pid = String(r.data.parentId ?? '');
-		if (!pid) continue;
-		if (!attrsByParent.has(pid)) attrsByParent.set(pid, []);
+		if (!pid)
+			continue;
+		if (!attrsByParent.has(pid))
+			attrsByParent.set(pid, []);
 		attrsByParent.get(pid)!.push(r);
 	}
 
@@ -936,10 +986,12 @@ function readComponents(
 				if (typeof v === 'string' && v.startsWith('{')) {
 					try {
 						otherProperty[k] = JSON.parse(v);
-					} catch {
+					}
+					catch {
 						otherProperty[k] = v;
 					}
-				} else {
+				}
+				else {
 					otherProperty[k] = v;
 				}
 			}
@@ -952,8 +1004,10 @@ function readComponents(
 		for (const a of attrs) {
 			const key = String(a.data.key ?? '');
 			const val = String(a.data.value ?? '');
-			if (key === 'Designator') designator = val;
-			else if (key === 'Device' || key === 'DeviceName') name = val;
+			if (key === 'Designator')
+				designator = val;
+			else if (key === 'Device' || key === 'DeviceName')
+				name = val;
 			otherProperty[key] = val;
 		}
 

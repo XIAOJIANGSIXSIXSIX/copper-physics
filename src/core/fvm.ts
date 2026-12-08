@@ -31,6 +31,15 @@
  *   长度 = GRID，所以 R = ρ·GRID/(t·GRID) = ρ/t，G = t/ρ。✓
  */
 
+/**
+ * 判断点是否在多边形内（射线法）
+ *
+ * ⚠️ 这里刻意从 geometry.ts 重导出，而不是各写一份。
+ *    之前两处各写一份导致调试「孔洞判定」时查了半天才发现在用哪个实现。
+ *    单一实现来源，避免这种混乱。
+ */
+import { pointInPolygonWithHoles } from './geometry';
+
 import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from './types';
 
 /** 栅格化参数 */
@@ -62,15 +71,6 @@ export interface Grid {
 	/** 铜电导率（S/m） */
 	sigma: number;
 }
-
-/**
- * 判断点是否在多边形内（射线法）
- *
- * ⚠️ 这里刻意从 geometry.ts 重导出，而不是各写一份。
- *    之前两处各写一份导致调试「孔洞判定」时查了半天才发现在用哪个实现。
- *    单一实现来源，避免这种混乱。
- */
-import { pointInPolygonWithHoles } from './geometry';
 export { pointInPolygon, pointInPolygonWithHoles } from './geometry';
 
 /**
@@ -106,7 +106,8 @@ export function rasterize(
 					break;
 				}
 			}
-			if (inside) copper[iy * nx + ix] = 1;
+			if (inside)
+				copper[iy * nx + ix] = 1;
 		}
 	}
 
@@ -149,17 +150,20 @@ export function assembleEdges(grid: Grid): Array<[number, number, number]> {
 	for (let iy = 0; iy < ny; iy++) {
 		for (let ix = 0; ix < nx; ix++) {
 			const idx = iy * nx + ix;
-			if (!copper[idx]) continue;
+			if (!copper[idx])
+				continue;
 
 			// 右邻
 			if (ix + 1 < nx) {
 				const right = iy * nx + (ix + 1);
-				if (copper[right]) edges.push([idx, right, g]);
+				if (copper[right])
+					edges.push([idx, right, g]);
 			}
 			// 上邻
 			if (iy + 1 < ny) {
 				const up = (iy + 1) * nx + ix;
-				if (copper[up]) edges.push([idx, up, g]);
+				if (copper[up])
+					edges.push([idx, up, g]);
 			}
 		}
 	}
@@ -174,7 +178,8 @@ export function assembleEdges(grid: Grid): Array<[number, number, number]> {
 export function pointToNode(grid: Grid, x: number, y: number): number {
 	const ix = Math.floor((x - grid.originX) / grid.gridMil);
 	const iy = Math.floor((y - grid.originY) / grid.gridMil);
-	if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) return -1;
+	if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny)
+		return -1;
 	const idx = iy * grid.nx + ix;
 	return grid.copper[idx] ? idx : -1;
 }
@@ -219,12 +224,15 @@ export function nodesInRect(
 
 	for (let iy = iy0; iy <= iy1; iy++) {
 		const py = grid.originY + (iy + 0.5) * grid.gridMil;
-		if (py < y0 || py > y1) continue;
+		if (py < y0 || py > y1)
+			continue;
 		for (let ix = ix0; ix <= ix1; ix++) {
 			const px = grid.originX + (ix + 0.5) * grid.gridMil;
-			if (px < x0 || px > x1) continue;
+			if (px < x0 || px > x1)
+				continue;
 			const idx = iy * grid.nx + ix;
-			if (grid.copper[idx]) out.push(idx);
+			if (grid.copper[idx])
+				out.push(idx);
 		}
 	}
 
@@ -245,13 +253,16 @@ export function nodesInRadius(
 	for (let iy = 0; iy < grid.ny; iy++) {
 		const y = grid.originY + (iy + 0.5) * grid.gridMil;
 		const dy = y - cy;
-		if (dy * dy > r2) continue;
+		if (dy * dy > r2)
+			continue;
 		for (let ix = 0; ix < grid.nx; ix++) {
 			const idx = iy * grid.nx + ix;
-			if (!grid.copper[idx]) continue;
+			if (!grid.copper[idx])
+				continue;
 			const x = grid.originX + (ix + 0.5) * grid.gridMil;
 			const dx = x - cx;
-			if (dx * dx + dy * dy <= r2) out.push(idx);
+			if (dx * dx + dy * dy <= r2)
+				out.push(idx);
 		}
 	}
 	return out;
@@ -273,7 +284,8 @@ export function nearestCopperNodes(
 	let r = initialRadiusMil;
 	while (r <= maxRadiusMil) {
 		const found = nodesInRadius(grid, cx, cy, r);
-		if (found.length > 0) return found;
+		if (found.length > 0)
+			return found;
 		r *= 1.5;
 	}
 	return [];
@@ -285,7 +297,8 @@ export function distributeCurrent(
 	totalCurrentA: number,
 ): Map<number, number> {
 	const out = new Map<number, number>();
-	if (nodes.length === 0) return out;
+	if (nodes.length === 0)
+		return out;
 	const per = totalCurrentA / nodes.length;
 	for (const n of nodes) out.set(n, per);
 	return out;

@@ -9,9 +9,9 @@
  *   S9  源汇节点部分重叠时 R 虚低 7 倍
  */
 
-import { solveIRDrop } from '../ir';
-import { LaplacianBuilder, solvePCG, applyDirichlet, spmv } from '../solver';
 import type { BoardSnapshot } from '../types';
+import { solveIRDrop } from '../ir';
+import { applyDirichlet, LaplacianBuilder, solvePCG, spmv } from '../solver';
 
 let passed = 0;
 let failed = 0;
@@ -20,7 +20,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -31,7 +32,8 @@ function assertClose(a: number, b: number, tol: number, msg: string) {
 	if (rel <= tol) {
 		passed++;
 		console.log(`  ✓ ${msg}  (${a.toExponential(4)} ≈ ${b.toExponential(4)})`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${a.toExponential(4)}, 期望 ${b.toExponential(4)}`);
 	}
@@ -205,7 +207,7 @@ function makeBrokenBoard(): BoardSnapshot {
 }
 
 async function main() {
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log('审计 S5 / S6 / S9 修复回归测试');
 	console.log('='.repeat(70));
 
@@ -303,15 +305,16 @@ async function main() {
 		console.log(`    ok = ${r.ok}`);
 		if (r.ok) {
 			console.log(`    R = ${r.resistanceOhm.toExponential(3)} Ω`);
-			console.log(`    警告: ${r.warnings.filter((w) => w.includes('重叠')).join(' | ') || '(无)'}`);
-		} else {
+			console.log(`    警告: ${r.warnings.filter(w => w.includes('重叠')).join(' | ') || '(无)'}`);
+		}
+		else {
 			console.log(`    error = ${r.error?.split('\n')[0]}`);
 		}
 
 		// 要么给出重叠警告，要么直接判失败 —— 都不能静默返回虚低的 R
-		const hasOverlapWarning = r.warnings.some((w) => w.includes('重叠'));
-		const failedWithReason =
-			!r.ok && (!!r.error && (r.error.includes('重叠') || r.error.includes('重合') || r.error.includes('太近')));
+		const hasOverlapWarning = r.warnings.some(w => w.includes('重叠'));
+		const failedWithReason
+			= !r.ok && (!!r.error && (r.error.includes('重叠') || r.error.includes('重合') || r.error.includes('太近')));
 
 		assertTrue(
 			hasOverlapWarning || failedWithReason,
@@ -343,12 +346,12 @@ async function main() {
 		assertTrue(r.ok, '正常板求解成功（连通性检查不误报）');
 		assertTrue(r.solverInfo.converged, '真实残差判定为收敛');
 		assertTrue(
-			!r.warnings.some((w) => w.includes('重叠') || w.includes('不连通')),
+			!r.warnings.some(w => w.includes('重叠') || w.includes('不连通')),
 			'正常板没有重叠/不连通的警告',
 		);
 	}
 
-	console.log('\n' + '='.repeat(70));
+	console.log(`\n${'='.repeat(70)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(70));
 }
@@ -359,5 +362,6 @@ main()
 		process.exit(1);
 	})
 	.then(() => {
-		if (failed > 0) process.exit(1);
+		if (failed > 0)
+			process.exit(1);
 	});
