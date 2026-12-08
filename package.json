@@ -23,7 +23,9 @@
 		"build:cli": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --outfile=build/cli.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
 		"cli": "node build/cli.mjs",
 		"build:demo": "esbuild src/cli/demo.ts --bundle --platform=node --format=esm --outfile=build/demo.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
-		"demo": "node build/demo.mjs"
+		"demo": "node build/demo.mjs",
+		"build:diag": "esbuild src/cli/diagnose.ts --bundle --platform=browser --format=iife --global-name=CPDiag --outfile=build/diag.js --log-level=error",
+		"build:verify": "esbuild src/cli/verify-stages.ts --bundle --platform=browser --format=iife --global-name=CPV --outfile=build/verify-stages.js --log-level=error"
 	},
 	"engines": {
 		"node": ">=20.17.0"
