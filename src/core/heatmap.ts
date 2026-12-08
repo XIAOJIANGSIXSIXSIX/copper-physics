@@ -44,6 +44,8 @@ export interface HeatmapPayload {
 	/** 栅格尺寸 */
 	nx: number;
 	ny: number;
+	/** 栅格边长（mil） */
+	gridMil: number;
 	/** 栅格在 PCB 上的范围（mil） */
 	bounds: { minX: number; minY: number; maxX: number; maxY: number };
 
@@ -146,6 +148,7 @@ export function buildHeatmapPayload(
 		sinks: result.sinks,
 		nx: grid.nx,
 		ny: grid.ny,
+		gridMil: grid.gridMil,
 		bounds: {
 			minX: grid.originX,
 			minY: grid.originY,
@@ -188,6 +191,7 @@ export function buildCurrentHeatmapPayload(
 		sinks: [],
 		nx: result.nx,
 		ny: result.ny,
+		gridMil: result.gridMil,
 		bounds: result.bounds,
 		fieldBase64: uint8ToBase64(norm),
 		solverInfo: {

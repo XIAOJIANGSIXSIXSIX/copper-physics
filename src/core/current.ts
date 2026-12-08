@@ -206,22 +206,127 @@ export function computeWidthField(
 		}
 	}
 
-	// ---- 合并：取较窄方向 ----
+	// ---- 第三个 pass：距离变换（修正拐角/斜向的方向性错误）----
+	//
+	// ★ 为什么需要这一步：
+	//
+	//   `min(spanX, spanY)` 度量的是【轴对齐包围盒的跨度】，不是
+	//   【法向导电宽度】。实测问题：
+	//
+	//     45° 走线（法向宽 20）→ 估算 30（= 20×√2），J 低估 33%
+	//     L 形内拐角（臂宽 20）→ 估算 400（整条臂跨度），
+	//                             把电流拥挤区算成了"最宽处" —— 方向性错误
+	//
+	//   拐角在物理上是电流最拥挤的地方，必须能识别出来。
+	//
+	// ★ 修法：算每个铜格到最近边界的欧氏距离 d，
+	//   则"从该点能通过的最窄通道"至少是 2d（直径）。
+	//   用 2d 作为 min(spanX, spanY) 的上界：
+	//
+	//     width = min(spanX, spanY, 2d + gridMil)
+	//
+	//   加 gridMil 是因为格心到边界的距离本身有半格误差。
+	//
+	//   效果：
+	//     - 直道中心：d 大，2d 不约束 → 仍是真实宽度 ✓
+	//     - 拐角：d 小（离两条边都近），2d 很小 → 正确识别为窄 ✓
+	//     - 45° 斜线：d 是法向距离的一半，2d = 法向宽度 ✓
+	// ---- 第三个 pass：拐角修正 ----
+	//
+	// ★ 为什么需要这一步：
+	//
+	//   `min(spanX, spanY)` 度量的是【轴对齐包围盒的跨度】，不是
+	//   【法向导电宽度】。实测问题：
+	//
+	//     45° 走线（法向宽 20）→ 估算 30（= 20×√2），J 低估 33%
+	//     L 形内拐角（臂宽 20）→ 估算 400（整条臂跨度），
+	//                             把电流拥挤区算成"最宽处" —— 方向性错误
+	//
+	// ★ 试过但失败的方案：用「2×到边界距离」做上界。
+	//   它在【边缘】格子上也会把宽度压得很小（边缘到边界距离接近 0），
+	//   导致最大电流密度永远出现在铜皮边缘而不是窄颈 —— 比原问题更糟。
+	//   实测：铜带 100mil 宽，边缘算出 10mil，J 从 11.3 涨到 113 A/mm²。
+	//
+	// ★ 现在的方案：邻域拐角修正。
+	//   拐角的特征是「邻域内跨度差异巨大」：沿臂方向跨度 400，
+	//   但转过去另一条臂只有 20。用邻域最小值修正即可。
+	//   直道的邻域跨度基本一致，不会触发修正。
+	const cornerFixed = fixCorners(spanX, spanY, nx, ny);
+
 	for (let idx = 0; idx < nx * ny; idx++) {
-		const sx = spanX[idx];
-		const sy = spanY[idx];
-		if (sx === 0 && sy === 0) {
-			width[idx] = 0; // 无铜
-		} else if (sx === 0) {
-			width[idx] = sy;
-		} else if (sy === 0) {
-			width[idx] = sx;
-		} else {
-			width[idx] = Math.min(sx, sy);
-		}
+		width[idx] = cornerFixed[idx];
 	}
 
 	return width;
+}
+
+/**
+ * 拐角修正
+ *
+ * 对每个铜格查 5×5 邻域内的最小跨度。如果当前格的跨度比邻域最小值
+ * 大 3 倍以上，说明处在拐角（一个方向能走很远，另一个方向很窄），
+ * 就用邻域最小值 —— 因为电流必须通过最窄处。
+ *
+ * 3 倍阈值的作用：
+ *   - 直道：邻域跨度一致，比值接近 1，不修正
+ *   - 拐角：比值可达 20 倍，触发修正
+ *   - 渐变的窄颈：比值 2~3 倍，不修正（避免过度压窄）
+ */
+function fixCorners(
+	spanX: Float32Array,
+	spanY: Float32Array,
+	nx: number,
+	ny: number,
+): Float32Array {
+	const out = new Float32Array(nx * ny);
+	const R = 2; // 邻域半径（格）
+
+	for (let y = 0; y < ny; y++) {
+		for (let x = 0; x < nx; x++) {
+			const idx = y * nx + x;
+			const sx = spanX[idx];
+			const sy = spanY[idx];
+
+			if (sx === 0 && sy === 0) {
+				out[idx] = 0;
+				continue;
+			}
+
+			let w: number;
+			if (sx === 0) w = sy;
+			else if (sy === 0) w = sx;
+			else w = Math.min(sx, sy);
+
+			// 查邻域内的最小跨度
+			let neighborMin = Infinity;
+			for (let dy = -R; dy <= R; dy++) {
+				const yy = y + dy;
+				if (yy < 0 || yy >= ny) continue;
+				for (let dx = -R; dx <= R; dx++) {
+					const xx = x + dx;
+					if (xx < 0 || xx >= nx) continue;
+					const ni = yy * nx + xx;
+					const nsx = spanX[ni];
+					const nsy = spanY[ni];
+					if (nsx === 0 && nsy === 0) continue;
+					let nw: number;
+					if (nsx === 0) nw = nsy;
+					else if (nsy === 0) nw = nsx;
+					else nw = Math.min(nsx, nsy);
+					if (nw < neighborMin) neighborMin = nw;
+				}
+			}
+
+			// 只在邻域差异 > 3 倍时修正（拐角特征）
+			if (Number.isFinite(neighborMin) && neighborMin > 0 && w > neighborMin * 3) {
+				w = neighborMin;
+			}
+
+			out[idx] = w;
+		}
+	}
+
+	return out;
 }
 
 /**

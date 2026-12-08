@@ -198,8 +198,15 @@ function installStub(options: {
 	};
 
 	const stub: any = {
+		dmt_SelectControl: {
+			getCurrentDocumentInfo: async () => ({ documentType: 3, title: 'PCB1' }),
+		},
 		pcb_Primitive: {
 			findPrimitives,
+		},
+		// 器件路径（主路径）：留空数组，让测试走 findPrimitives 独立焊盘路径
+		pcb_PrimitiveComponent: {
+			getAll: async () => [],
 		},
 		pcb_Layer: {
 			getStackup: async () => (options.includeStackup === false ? null : makeStackup()),
@@ -249,22 +256,6 @@ function installStub(options: {
 				},
 			],
 		},
-		pcb_PrimitiveComponent: {
-			getAll: async () => [
-				{
-					getState_PrimitiveId: () => 'comp-U0',
-					getState_Designator: () => 'U0',
-					getState_Name: () => 'ESP32',
-					getState_SupplierId: () => 'C5736265',
-					getState_OtherProperty: () => ({ Value: '10uF' }),
-					getState_Layer: () => 1,
-					getState_X: () => 100,
-					getState_Y: () => 500,
-					getState_Rotation: () => 0,
-					getAllPins: async () => [],
-				},
-			],
-		},
 		dmt_Project: {
 			getCurrentProjectInfo: async () => ({ friendlyName: 'test-project' }),
 		},
@@ -309,22 +300,120 @@ async function main() {
 	}
 
 	// ------------------------------------------------------------
-	console.log('\n[2] S2 修复验证：分页游标（nextCursor）');
+	console.log('\n[2] 分页安全：宁可少读也不能死循环');
 	{
-		// 造 12 个焊盘，每页 5 个 → 需要 3 页
+		// 造 12 个独立焊盘，每页只给 5 个，hasMore=true
+		// 新设计：只读第一页 + 警告，绝不分页循环（避免卡死界面）
 		installStub({ padsPerPage: 5, totalPads: 12 });
 		const board = await captureBoard();
 
 		console.log(`    每页 5 个，共 12 个 → 读到 ${board.pads.length} 个`);
 
-		// 注意：会查两种 type（Pad / ComponentPad），stub 对两种都返回同样数据，
-		// 但有 seen 去重，所以最终数量应该是 12
-		assertEqual(board.pads.length, 12, '★ 分页读取了全部 12 个（不是只读第一页）');
+		assertEqual(board.pads.length, 5, '只读第一页（5 个）—— 防死循环的设计');
 
-		// 验证坐标各不相同（说明不是重复读第一页）
-		const xs = new Set(board.pads.map((p) => Math.round(p.x)));
-		console.log(`    不同 x 坐标数量：${xs.size}`);
-		assertEqual(xs.size, 12, '12 个焊盘坐标各不相同');
+		const hasTruncateWarning = board.warnings.some(
+			(w) => w.includes('500') || w.includes('第一页') || w.includes('超过'),
+		);
+		console.log(`    截断警告：${board.warnings.filter((w) => w.includes('焊盘')).join(' | ') || '无'}`);
+		assertTrue(hasTruncateWarning, '★ 截断时给出明确警告（不静默）');
+	}
+
+	// ------------------------------------------------------------
+	console.log('\n[2b] 器件焊盘走 getAllPins 主路径（能拿到焊盘号）');
+	{
+		// 主路径：器件 getAllPins，能拿到 padNumber
+		const stub: any = {
+			dmt_SelectControl: {
+				getCurrentDocumentInfo: async () => ({ documentType: 3, title: 'PCB1' }),
+			},
+			pcb_PrimitiveComponent: {
+				getAll: async () => [
+					{
+						getState_Designator: () => 'U2',
+						getAllPins: async () => [
+							{
+								getState_PrimitiveId: () => 'pin-1',
+								getState_Net: () => '3V3',
+								getState_Layer: () => 1,
+								getState_X: () => 100,
+								getState_Y: () => 500,
+								getState_Width: () => 30,
+								getState_Height: () => 30,
+								getState_Rotation: () => 0,
+								getState_PadNumber: () => '5',
+							},
+							{
+								getState_PrimitiveId: () => 'pin-2',
+								getState_Net: () => 'GND',
+								getState_Layer: () => 1,
+								getState_X: () => 130,
+								getState_Y: () => 500,
+								getState_Width: () => 30,
+								getState_Height: () => 30,
+								getState_Rotation: () => 0,
+								getState_PadNumber: () => '6',
+							},
+						],
+					},
+				],
+			},
+			pcb_Primitive: { findPrimitives: async () => ({ items: [], hasMore: false }) },
+			pcb_Layer: { getStackup: async () => null },
+			pcb_PrimitiveLine: { getAll: async () => [] },
+			pcb_PrimitiveArc: { getAll: async () => [] },
+			pcb_PrimitiveVia: { getAll: async () => [] },
+			pcb_PrimitivePour: { getAll: async () => [] },
+			dmt_Project: { getCurrentProjectInfo: async () => ({}) },
+		};
+		(globalThis as any).eda = stub;
+
+		const board = await captureBoard();
+		console.log(`    读到 ${board.pads.length} 个器件焊盘`);
+		for (const p of board.pads) {
+			console.log(
+				`      ${p.componentDesignator}.${p.padNumber} net=${p.net} pos=(${p.x},${p.y})`,
+			);
+		}
+
+		assertEqual(board.pads.length, 2, '读到 2 个器件焊盘');
+		if (board.pads.length >= 2) {
+			assertEqual(board.pads[0].componentDesignator, 'U2', '位号 = U2');
+			assertEqual(board.pads[0].padNumber, '5', '★ 焊盘号 = 5（getAllPins 路径能拿到）');
+			assertEqual(board.pads[1].padNumber, '6', '焊盘号 = 6');
+			assertClose(board.pads[0].x, 100, 0.01, 'x 坐标正确');
+		}
+	}
+
+	// ------------------------------------------------------------
+	console.log('\n[2c] 文档类型检查');
+	{
+		// 3D 预览文档
+		const stub3d: any = {
+			dmt_SelectControl: {
+				getCurrentDocumentInfo: async () => ({
+					documentType: 15,
+					title: '3D壳子',
+				}),
+			},
+			pcb_Primitive: { findPrimitives: async () => ({ items: [], hasMore: false }) },
+			pcb_Layer: { getStackup: async () => null },
+			pcb_PrimitiveLine: { getAll: async () => [] },
+			pcb_PrimitiveArc: { getAll: async () => [] },
+			pcb_PrimitiveVia: { getAll: async () => [] },
+			pcb_PrimitivePour: { getAll: async () => [] },
+			pcb_PrimitiveComponent: { getAll: async () => [] },
+			dmt_Project: { getCurrentProjectInfo: async () => ({}) },
+		};
+		(globalThis as any).eda = stub3d;
+
+		const board = await captureBoard();
+		const docWarning = board.warnings.find((w) => w.includes('3D'));
+		console.log(`    警告：${docWarning ?? '无'}`);
+		assertTrue(!!docWarning, '★ 3D 预览文档给出明确警告');
+		assertTrue(
+			!!docWarning && docWarning.includes('PCB'),
+			'警告里说明需要打开 PCB',
+		);
 	}
 
 	// ------------------------------------------------------------

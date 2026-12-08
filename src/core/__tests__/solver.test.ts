@@ -90,31 +90,37 @@ console.log('\n[1] 走线电阻');
 // ============================================================
 console.log('\n[2] 过孔电阻（孔壁镀层模型）');
 {
-	// 0.3mm 孔径 / 0.6mm 外径 / 1.6mm 板厚 / 25µm 镀层
-	// MIL_TO_M = 2.54e-5
+	// 典型过孔：钻孔 12mil / 焊盘 24mil / 1mil 镀层 / 板厚 63mil（1.6mm）
 	const via: ViaInfo = {
 		id: 'v1',
 		net: '3V3',
 		x: 0,
 		y: 0,
-		holeDiameterMil: 12, // 忽略，公式用外径与镀层
-		diameterMil: 24, // 0.6mm
+		holeDiameterMil: 12, // 钻孔直径 —— 这是孔壁内表面
+		diameterMil: 24, // 焊盘外径 —— 与孔壁导电无关！
 		kind: 'through',
 		fromLayerId: 1,
 		toLayerId: 2,
 	};
-	// 板厚 1.6mm = 1.6/2.54e-5 mil ≈ 62992 mil？不对，是 63 mil
 	const boardThicknessMil = 63; // 1.6mm
 	const r = viaResistance(via, boardThicknessMil, 1.0);
 
-	// 手算：
-	// r_outer = 24/2 mil = 12 mil = 3.048e-4 m
-	// plate = 1.0 mil = 2.54e-5 m
-	// r_inner = 3.048e-4 - 2.54e-5 = 2.794e-4 m
-	// A = π(3.048e-4² - 2.794e-4²) = π(9.29e-8 - 7.806e-8) = π×1.484e-8 = 4.66e-8 m²
-	// h = 63 mil = 1.6e-3 m
-	// R = 1.724e-8 × 1.6e-3 / 4.66e-8 = 5.92e-4 Ω ≈ 0.59 mΩ
-	assertClose(r, 5.92e-4, 0.05, 'Ø24mil 过孔在 63mil 板上的电阻 ≈ 0.59mΩ');
+	// 手算（正确公式：孔壁在钻孔内表面向外镀）：
+	//   r_inner = 12/2 mil = 6 mil = 1.524e-4 m
+	//   r_outer = 6 + 1 = 7 mil = 1.778e-4 m
+	//   A = π(1.778e-4² - 1.524e-4²) = π(3.161e-8 - 2.323e-8) = π×8.38e-9 = 2.633e-8 m²
+	//   h = 63 mil = 1.6002e-3 m
+	//   R = 1.724e-8 × 1.6002e-3 / 2.633e-8 = 1.048e-3 Ω ≈ 1.05 mΩ
+	assertClose(r, 1.048e-3, 0.03, 'Ø12mil 钻孔 / 63mil 板 → R ≈ 1.05mΩ');
+
+	// ★ 回归断言：不能把焊盘外径当孔壁外径
+	//
+	// 错误公式（用焊盘半径 12mil 当 r_outer）会算出 5.92e-4 Ω，
+	// 比正确值小 43%。这条断言防止退回到那个 bug。
+	assertTrue(
+		r > 9e-4,
+		`电阻必须按钻孔算而不是焊盘算（实测 ${(r * 1000).toFixed(3)}mΩ，错误公式会给 0.59mΩ）`,
+	);
 
 	// 关键验证：过孔不是 0 欧
 	assertTrue(r > 1e-4, '过孔电阻不为零（很多人错误地把它当 0 欧）');
@@ -122,6 +128,16 @@ console.log('\n[2] 过孔电阻（孔壁镀层模型）');
 	// 镀层越厚，电阻越小
 	const rThick = viaResistance(via, boardThicknessMil, 2.0);
 	assertTrue(rThick < r, '镀层加厚 → 电阻减小');
+
+	// 孔径越小，电阻越大（同样的镀层厚度，面积更小）
+	const viaTiny: ViaInfo = { ...via, holeDiameterMil: 8, diameterMil: 16 };
+	const rTiny = viaResistance(viaTiny, boardThicknessMil, 1.0);
+	assertTrue(rTiny > r, '钻孔变小 → 电阻变大');
+
+	// 焊盘外径变化不应影响电阻（它不参与孔壁导电）
+	const viaBigPad: ViaInfo = { ...via, diameterMil: 40 };
+	const rBigPad = viaResistance(viaBigPad, boardThicknessMil, 1.0);
+	assertClose(rBigPad, r, 0.001, '焊盘外径变化不影响孔壁电阻');
 }
 
 // ============================================================

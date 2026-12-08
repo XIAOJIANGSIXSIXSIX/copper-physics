@@ -132,9 +132,21 @@ export interface SolveResult {
 	x: Float64Array;
 	/** 迭代次数 */
 	iterations: number;
-	/** 最终残差 */
+	/** 最终残差（PCG 递推残差，可能不可靠） */
 	residual: number;
-	/** 是否收敛 */
+	/**
+	 * 真实残差 ‖b - A·x‖ / ‖b‖
+	 *
+	 * ★ 这是唯一可信的收敛判据。
+	 *
+	 * PCG 的递推残差 r 在非正定 / 病态系统上会与真实残差脱钩 ——
+	 * 实测在源汇不连通的断板上，递推残差报 9.99e-11（看起来完美收敛），
+	 * 而真实残差是 16.77，相差 1.68e11 倍。
+	 *
+	 * 所以求解结束后必须重算一次真实残差，用它判断是否真的收敛。
+	 */
+	trueResidual: number;
+	/** 是否收敛（以真实残差为准） */
 	converged: boolean;
 }
 
@@ -211,7 +223,55 @@ export async function solvePCG(
 		}
 	}
 
-	return { x, iterations: iter, residual, converged: residual <= tol };
+	// ---- 重算真实残差 ----
+	//
+	// PCG 的递推残差在病态系统上不可信（实测可差 1e11 倍）。
+	// 这里用真实的 b - A·x 算一次，作为收敛判据。
+	const trueResidual = computeTrueResidual(A, b, x, n);
+
+	return {
+		x,
+		iterations: iter,
+		residual,
+		trueResidual,
+		// ★ 以真实残差为准，不是递推残差
+		converged: trueResidual <= Math.max(tol, 1e-8),
+	};
+}
+
+/**
+ * 计算真实残差 ‖b - A·x‖ / ‖b‖
+ *
+ * 注意 b 的范数要加下限保护：如果 b 全为 0（无注入），
+ * 分母为 0 会让比值变成 NaN。
+ */
+function computeTrueResidual(
+	A: CSRMatrix,
+	b: Float64Array,
+	x: Float64Array,
+	n: number,
+): number {
+	const Ax = new Float64Array(n);
+	spmv(A, x, Ax);
+
+	let diffNorm2 = 0;
+	let bNorm2 = 0;
+	for (let i = 0; i < n; i++) {
+		const d = b[i] - Ax[i];
+		diffNorm2 += d * d;
+		bNorm2 += b[i] * b[i];
+	}
+
+	const bNorm = Math.sqrt(bNorm2);
+	// b 全零时（无注入电流）用 A·x 的范数归一，避免 0/0
+	if (bNorm < 1e-30) {
+		let axNorm2 = 0;
+		for (let i = 0; i < n; i++) axNorm2 += Ax[i] * Ax[i];
+		const axNorm = Math.sqrt(axNorm2);
+		return axNorm < 1e-30 ? 0 : Math.sqrt(diffNorm2) / axNorm;
+	}
+
+	return Math.sqrt(diffNorm2) / bNorm;
 }
 
 /**

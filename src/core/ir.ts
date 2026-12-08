@@ -388,12 +388,70 @@ export async function solveIRDrop(
 		return fail('源或汇焊盘无法映射到铜节点（铜区域不连通？）');
 	}
 
-	// 源汇不能是同一组节点
-	if (srcNodes.length === 1 && sinkNodes.length === 1 && srcNodes[0] === sinkNodes[0]) {
-		return fail('源和汇映射到同一个节点（焊盘太近？）');
+	// ---- 源汇节点重叠检查（关键）----
+	//
+	// ⚠️ 早期只挡住「两个都只有 1 个节点且相同」这一种情况。
+	//    当焊盘相邻导致节点集合【部分重叠】时，注入的电流会直接落在
+	//    被固定为 0V 的节点上 —— 相当于短路，算出的 R 虚低（实测低 7 倍）。
+	//
+	//    这种结果看起来"很好"（压降小），最难发现。
+	const sinkSet = new Set(sinkNodes);
+	const overlap = srcNodes.filter((n) => sinkSet.has(n));
+
+	if (overlap.length > 0) {
+		// 完全重叠 → 直接判失败
+		if (overlap.length === srcNodes.length && overlap.length === sinkNodes.length) {
+			return fail(
+				`源焊盘与汇焊盘完全重合（${overlap.length} 个节点）。` +
+					`请检查这两个焊盘是否在同一位置，或把栅格调细后重试。`,
+			);
+		}
+
+		// 部分重叠 → 从注入集合中剔除重叠节点，并重新归一化电流
+		//
+		// 物理上：落在汇点区域的电流本来就不产生压降，剔掉它是对的。
+		const pureSources = srcNodes.filter((n) => !sinkSet.has(n));
+
+		if (pureSources.length === 0) {
+			return fail(
+				`源焊盘的所有节点都落在汇焊盘范围内，无法计算压降。` +
+					`两个焊盘可能太近（重叠 ${overlap.length} 个节点）。`,
+			);
+		}
+
+		warnings.push(
+			`源汇焊盘有 ${overlap.length} 个节点重叠（焊盘相邻），` +
+				`已从注入集合中剔除，仅用剩余 ${pureSources.length} 个节点注入电流。` +
+				`结果仍可信，但建议把栅格调细（gridMil 更小）以获得更精确的边界。`,
+		);
+
+		// 用剔除后的节点替换
+		srcNodes.length = 0;
+		srcNodes.push(...pureSources);
 	}
 
 	const nodeCount = grid.nx * grid.ny;
+
+	// ---- 连通性前置检查（关键）----
+	//
+	// ⚠️ 如果源和汇在栅格上不连通（网络被割裂成两个铜岛），
+	//    直接求解会得到一个「巨大但有限」的电阻（实测 5.3e10 Ω），
+	//    然后报告"压降占比 1.6e12%，不可接受" —— 这是把建模失败
+	//    伪装成物理结论，用户看到的是"压降太大"而不是"你的板子断路了"。
+	//
+	//    所以组装边之后先跑一次并查集，确认源汇在同一连通分量。
+	const connectivity = checkConnectivity(edges, nodeCount, srcNodes, sinkNodes);
+	if (!connectivity.connected) {
+		return fail(
+			`源与汇不连通 —— 网络在该层被割裂成 ${connectivity.componentCount} 个铜块。\n\n` +
+				`这不是"压降大"，是几何上断路。常见原因：\n` +
+				`  · 铺铜被走线/禁布区切断\n` +
+				`  · 该层的铜没有通过过孔连到另一层\n` +
+				`  · 源或汇焊盘落在孤立的小铜岛上\n\n` +
+				`建议：用「① 扫描当前板」看 net-fragmented 规则的具体位置。`,
+		);
+	}
+
 	const builder = new LaplacianBuilder(nodeCount);
 	for (const [i, j, g] of edges) {
 		builder.addResistor(i, j, 1 / g);
@@ -489,6 +547,63 @@ export async function solveIRDrop(
 		grid,
 		warnings,
 	};
+}
+
+/**
+ * 连通性检查 —— 用并查集判断源汇是否在同一铜块
+ *
+ * 为什么必须做这一步：
+ *   如果源和汇不连通，Laplacian 矩阵在物理上无解（电流无处可去），
+ *   但数值上仍会"解出"一个巨大而有限的值。直接返回这个值，
+ *   用户看到的是"压降占比 1.6e12%"，而不是"你的板子断路了"。
+ *
+ *   把建模失败伪装成物理结论，是这类工具最危险的行为。
+ *
+ * @returns connected 源汇是否连通；componentCount 连通分量数
+ */
+function checkConnectivity(
+	edges: Array<[number, number, number]>,
+	nodeCount: number,
+	srcNodes: number[],
+	sinkNodes: number[],
+): { connected: boolean; componentCount: number } {
+	const parent = new Int32Array(nodeCount);
+	for (let i = 0; i < nodeCount; i++) parent[i] = i;
+
+	const find = (x: number): number => {
+		let r = x;
+		while (parent[r] !== r) {
+			parent[r] = parent[parent[r]]; // 路径压缩
+			r = parent[r];
+		}
+		return r;
+	};
+
+	const union = (a: number, b: number): void => {
+		const ra = find(a);
+		const rb = find(b);
+		if (ra !== rb) parent[ra] = rb;
+	};
+
+	for (const [i, j] of edges) union(i, j);
+
+	// 源汇的根节点
+	const srcRoot = find(srcNodes[0]);
+	const sinkRoot = find(sinkNodes[0]);
+	const connected = srcRoot === sinkRoot;
+
+	// 只统计有边的节点形成的分量数（孤立节点不算，它们不是铜）
+	const roots = new Set<number>();
+	const hasEdge = new Uint8Array(nodeCount);
+	for (const [i, j] of edges) {
+		hasEdge[i] = 1;
+		hasEdge[j] = 1;
+	}
+	for (let i = 0; i < nodeCount; i++) {
+		if (hasEdge[i]) roots.add(find(i));
+	}
+
+	return { connected, componentCount: Math.max(1, roots.size) };
 }
 
 /** 从网络名推断标称电压 */

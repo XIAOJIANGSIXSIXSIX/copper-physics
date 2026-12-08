@@ -46,7 +46,7 @@
  */
 
 import type { BoardSnapshot, ViaInfo } from './types';
-import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from './types';
+import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF, viaResistance } from './types';
 import { rasterize, assembleEdges, nodesInRect, nearestCopperNodes, type Grid, type GridOptions } from './fvm';
 import type { SimplePolygon } from './geometry';
 import { extractCopperPolygons } from './copper-extract';
@@ -124,10 +124,11 @@ export interface MultiLayerResult {
 }
 
 /**
- * 计算过孔电阻
+ * 计算过孔电阻（跨越层间）
  *
- * 孔壁镀层模型：R = ρ·h / (π(r_o² - r_i²))
- * 其中 h 是过孔跨越的板厚（不是整个板厚，只有跨过的部分）
+ * ⚠️ 这里之前有一份独立实现，用「焊盘外径/2」当孔壁外径 —— 那是错的
+ *    （低估 51~72%）。现在统一委托给 types.ts 的 viaResistance，
+ *    保证单层和多层用同一套公式，不会再出现两处不一致。
  */
 export function viaResistanceForSpan(
 	via: ViaInfo,
@@ -135,16 +136,7 @@ export function viaResistanceForSpan(
 	tempC = 20,
 	platingThicknessMil = 1.0,
 ): number {
-	const MIL_TO_M = 2.54e-5;
-	const h = spanThicknessMil * MIL_TO_M;
-	const rOuter = (via.diameterMil / 2) * MIL_TO_M;
-	const plate = platingThicknessMil * MIL_TO_M;
-	const rInner = Math.max(0, rOuter - plate);
-	const area = Math.PI * (rOuter * rOuter - rInner * rInner);
-	if (area <= 0) return Infinity;
-
-	const rho = COPPER_RESISTIVITY * (1 + COPPER_TEMP_COEFF * (tempC - 20));
-	return (rho * h) / area;
+	return viaResistance(via, spanThicknessMil, platingThicknessMil, tempC);
 }
 
 /** 层间厚度（从叠层数据算） */

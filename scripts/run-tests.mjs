@@ -32,10 +32,12 @@ const suites = [
 	{ name: 'diagnostics', desc: 'L1 结构诊断 5 条规则（含负例）' },
 	{ name: 'fvm', desc: '有限体积离散（解析解验证）' },
 	{ name: 'geometry', desc: '几何解析（坐标系 / 圆弧）' },
+	{ name: 'geometry-real', desc: '几何解析真实数据（防死循环）' },
 	{ name: 'ir', desc: 'IR Drop 端到端流水线' },
 	{ name: 'heatmap', desc: '热力图数据层（base64 / 归一化）' },
 	{ name: 'current', desc: '电流密度场 + IPC-2152 温升' },
 	{ name: 'multi-ir', desc: '多层求解（过孔作层间耦合）' },
+	{ name: 'audit-fixes', desc: '审计 S5/S6/S9 修复回归' },
 ];
 
 let totalPassed = 0;

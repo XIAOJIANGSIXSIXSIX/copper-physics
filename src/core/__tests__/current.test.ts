@@ -302,6 +302,69 @@ console.log('\n[7] 性能（50mm 板量级）');
 	assertTrue(r.nx * r.ny > 50000, '节点数量级正确');
 }
 
+// ------------------------------------------------------------
+console.log('\n[8] 拐角识别（S8 修复验证）');
+{
+	// ★ 这是审计指出的方向性错误：
+	//
+	//   `min(spanX, spanY)` 度量的是轴对齐包围盒跨度，不是法向宽度。
+	//   L 形拐角处，两个方向都能走很远 → 跨度巨大 → 被算成"最宽处"。
+	//   但物理上拐角是电流拥挤区，应该是 J 最大的地方之一。
+	//
+	//   修复后：邻域内跨度差异 >3 倍时用邻域最小值修正。
+
+	// 造一个 L 形：横臂 200×20，竖臂 20×200
+	const Lshape: SimplePolygon = {
+		outer: [
+			[0, 0],
+			[200, 0],
+			[200, 20],
+			[20, 20],
+			[20, 200],
+			[0, 200],
+		],
+		holes: [],
+	};
+
+	const r = computeCurrentDensity([Lshape], {
+		currentA: 1.0,
+		thicknessMil: 1.37,
+		gridMil: 2,
+		bounds: { minX: -5, minY: -5, maxX: 205, maxY: 205 },
+		maxDensityAmm2: 1000, // 阈值调高，避免产生大量热点
+	});
+
+	console.log(`    最大密度 ${r.maxDensity.toFixed(1)} A/mm²`);
+	console.log(`    最窄处 ${r.minWidthMil.toFixed(1)}mil @ (${r.minWidthAt?.x.toFixed(0)}, ${r.minWidthAt?.y.toFixed(0)})`);
+
+	// 拐角附近的宽度不应是"整条臂的跨度"（200mil），应该接近臂宽 20mil
+	const cornerX = 20;
+	const cornerY = 20;
+	let cornerWidth = Infinity;
+	for (let i = 0; i < r.density.length; i++) {
+		const gx = r.bounds.minX + ((i % r.nx) + 0.5) * r.gridMil;
+		const gy = r.bounds.minY + (Math.floor(i / r.nx) + 0.5) * r.gridMil;
+		if (Math.abs(gx - cornerX) < 6 && Math.abs(gy - cornerY) < 6) {
+			const d = r.density[i];
+			if (d > 0) {
+				const w = 1.0 / (d * (1.37 * 0.0254) * 0.0254);
+				if (w < cornerWidth) cornerWidth = w;
+			}
+		}
+	}
+
+	console.log(`    拐角处估算宽度 ${cornerWidth.toFixed(1)}mil（臂宽 20mil，不应是 200）`);
+	assertTrue(
+		cornerWidth < 100,
+		`★ 拐角宽度被正确识别（${cornerWidth.toFixed(1)}mil < 100，修复前会是 200）`,
+	);
+
+	// 直臂中心的宽度应该正常（接近 20mil）
+	const armWidth = 1.0 / (r.maxDensity * (1.37 * 0.0254) * 0.0254);
+	console.log(`    最窄处宽度 ${armWidth.toFixed(1)}mil`);
+	assertTrue(armWidth > 5, `最窄处宽度合理（${armWidth.toFixed(1)}mil）`);
+}
+
 console.log('\n' + '='.repeat(66));
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(66));

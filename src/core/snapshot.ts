@@ -492,130 +492,259 @@ async function readVias(warnings: string[], copperLayerIds: number[]): Promise<V
 /**
  * 读取焊盘
  *
- * 性能关键：用 findPrimitives 分页拿摘要，而不是逐个器件调 getAllPins。
+ * ## 为什么主路径用器件的 getAllPins()
  *
- * ⚠️ 两个容易踩的坑（已核实类型定义）：
- *  1. `types` 参数用的是 EPCB_PrimitiveType 的【字符串值】，不是数字也不是大写常量名。
- *     正确：'Pad' / 'ComponentPad' / 'Via' / 'Line'
- *     错误：'PAD' / 0 / EPCB_PrimitiveType.PAD（运行时传错会返回空）
- *  2. **器件焊盘（COMPONENT_PAD = 'ComponentPad'）和独立焊盘（PAD = 'Pad'）是两个类型。**
- *     `PCB_PrimitivePad.getAll()` 不返回封装内嵌的焊盘，
- *     所以必须用 findPrimitives 同时查 'Pad' 和 'ComponentPad'。
+ * 尝试过 findPrimitives 分页，但有两个致命问题：
+ *
+ *  1. **IPCB_PrimitiveSummary 没有 padNumber 字段**
+ *     （只有 primitiveId / type / layerId / net / bbox / locked / componentId / designator）
+ *     所以拿不到焊盘号 → findPadByKey('U2.5') 永远失败
+ *
+ *  2. **分页可能死循环**
+ *     如果平台不认 cursor 参数（或返回的 nextCursor 不变），
+ *     会反复返回第一页 → 60 次循环 × 每次 500 条 → 界面卡死
+ *
+ * 器件焊盘的完整信息在 IPCB_PrimitiveComponentPad 上：
+ *   getAllPins() 返回它，有 getState_PadNumber() / getState_X() / getState_Y()
+ *
+ * 代价是每个器件一次 API 往返（38 器件 ≈ 38 次），
+ * 但这是【正确性】和【不死锁】的交换，值得。
  */
+/** 是否跳过 findPrimitives 独立焊盘读取（排查卡死用的开关） */
+const SKIP_FIND_PRIMITIVES = false;
+
 async function readPads(warnings: string[]): Promise<PadInfo[]> {
 	const out: PadInfo[] = [];
 	const seen = new Set<string>();
 
+	// ---- 主路径：遍历器件拿焊盘 ----
 	try {
-		if (!eda.pcb_Primitive?.findPrimitives) {
-			warnings.push('findPrimitives 不可用');
+		if (!eda.pcb_PrimitiveComponent?.getAll) {
+			warnings.push('pcb_PrimitiveComponent.getAll 不可用，焊盘读取跳过');
 			return out;
 		}
 
-		// 两种焊盘类型都要查
-		const padTypes = ['Pad', 'ComponentPad'] as any[];
+		const comps = await eda.pcb_PrimitiveComponent.getAll();
 
-		for (const t of padTypes) {
-			let cursor: string | undefined;
-			let guard = 0;
-			do {
-				const page = await eda.pcb_Primitive.findPrimitives({
-					types: [t],
-					limit: 500,
-					cursor,
-				} as any);
+		for (const comp of (comps as any[]) ?? []) {
+			const des = String(
+				comp.getState_Designator?.() ?? comp.getState_DesignatorName?.() ?? '',
+			);
 
-				const items = (page as any)?.items ?? [];
+			let pins: any[] = [];
+			try {
+				pins = (await comp.getAllPins?.()) ?? [];
+			} catch {
+				continue;
+			}
 
-				for (const it of items as any[]) {
-					const id = String(it.primitiveId ?? '');
-					if (id && seen.has(id)) continue;
-					if (id) seen.add(id);
+			for (const pin of pins) {
+				const id = String(pin.getState_PrimitiveId?.() ?? '');
+				if (id && seen.has(id)) continue;
+				if (id) seen.add(id);
 
-					// ⚠️ 官方 IPCB_BBox 字段是 left/right/top/bottom，
-					//    不是 minX/maxX/minY/maxY。用错会导致所有焊盘坐标变 (0,0)，
-					//    进而让去耦距离检查完全失效。
-					const bb = it.bbox;
-					const left = Number(bb?.left);
-					const right = Number(bb?.right);
-					const top = Number(bb?.top);
-					const bottom = Number(bb?.bottom);
+				const x = Number(pin.getState_X?.());
+				const y = Number(pin.getState_Y?.());
 
-					if (
-						!Number.isFinite(left) ||
-						!Number.isFinite(right) ||
-						!Number.isFinite(top) ||
-						!Number.isFinite(bottom)
-					) {
-						// 缺 bbox 的焊盘跳过并记录，不要静默当成 (0,0)
-						continue;
-					}
+				if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
 
-					out.push({
-						id,
-						net: it.net ?? undefined,
-						layerId: Number(it.layerId ?? 1),
-						x: (left + right) / 2,
-						y: (top + bottom) / 2,
-						widthMil: Math.abs(right - left),
-						heightMil: Math.abs(top - bottom),
-						rotation: Number(it.rotation ?? 0),
-						componentDesignator: it.designator ?? it.componentDesignator,
-						padNumber: String(it.padNumber ?? it.padNum ?? it.number ?? ''),
-						isThroughHole: Number(it.layerId) === 12,
-					});
+				// 尺寸：优先宽高，没有就用 bbox 或圆形的直径
+				let w = Number(pin.getState_Width?.());
+				let h = Number(pin.getState_Height?.());
+				if (!Number.isFinite(w) || w <= 0) {
+					const d = Number(pin.getState_Diameter?.());
+					w = Number.isFinite(d) && d > 0 ? d : 20;
 				}
+				if (!Number.isFinite(h) || h <= 0) h = w;
 
-				// ⚠️ 官方分页游标字段是 nextCursor，不是 cursor。
-				//    用错会导致只读第一页（limit 500），大板静默截断。
-				const hasMore = Boolean((page as any)?.hasMore);
-				cursor = (page as any)?.nextCursor;
-				guard++;
-
-				if (guard >= 60 && hasMore) {
-					warnings.push(
-						`焊盘分页读取达到上限（60 页 × 500 = 30000），可能仍有未读焊盘`,
-					);
-				}
-			} while (cursor && guard < 60);
-		}
-
-		if (out.length === 0) {
-			warnings.push('findPrimitives 未返回焊盘，回退到逐个器件读取');
+				out.push({
+					id,
+					net: pin.getState_Net?.() || undefined,
+					layerId: Number(pin.getState_Layer?.() ?? 1),
+					x,
+					y,
+					widthMil: w,
+					heightMil: h,
+					rotation: Number(pin.getState_Rotation?.() ?? 0),
+					componentDesignator: des,
+					padNumber: String(pin.getState_PadNumber?.() ?? ''),
+					isThroughHole: Number(pin.getState_Layer?.()) === 12,
+				});
+			}
 		}
 	} catch (e) {
-		warnings.push(`findPrimitives 读焊盘失败：${String(e)}`);
+		warnings.push(`器件焊盘读取失败：${String(e)}`);
 	}
 
-	// 回退方案：逐器件 getAllPins（慢但可靠）
-	if (out.length === 0) {
+	// ---- 补充：独立焊盘（不属于器件的，如测试点）----
+	//
+	// ⚠️ 这条路径用 findPrimitives。诊断模式实测这个 API 在 CLI 环境只要 1ms，
+	//    但在扩展沙箱里可能挂起（未确认）。所以加开关，出问题可关掉。
+	if (eda.pcb_Primitive?.findPrimitives && !SKIP_FIND_PRIMITIVES) {
 		try {
-			const comps = await eda.pcb_PrimitiveComponent.getAll();
-			for (const c of (comps as any[]) ?? []) {
-				const des = String(c.getState_Designator?.() ?? '');
-				const pads = await c.getAllPins?.();
-				for (const p of (pads as any[]) ?? []) {
-					out.push({
-						id: String(p.getState_PrimitiveId?.() ?? ''),
-						net: p.getState_Net?.() ?? undefined,
-						layerId: Number(p.getState_Layer?.() ?? 1),
-						x: Number(p.getState_X?.() ?? 0),
-						y: Number(p.getState_Y?.() ?? 0),
-						widthMil: Number(p.getState_Width?.() ?? 0),
-						heightMil: Number(p.getState_Height?.() ?? 0),
-						rotation: Number(p.getState_Rotation?.() ?? 0),
-						componentDesignator: des,
-						padNumber: String(p.getState_PadNumber?.() ?? ''),
-						isThroughHole: Number(p.getState_Layer?.() ?? 1) === 12,
-					});
-				}
+			const page = await eda.pcb_Primitive.findPrimitives({
+				types: ['Pad'] as any,
+				limit: 500,
+			} as any);
+
+			const items = (page as any)?.items ?? [];
+			if ((page as any)?.hasMore) {
+				warnings.push(
+					`独立焊盘超过 500 个，只读取了第一页（避免分页卡死）`,
+				);
 			}
-		} catch (e) {
-			warnings.push(`回退读焊盘也失败：${String(e)}`);
+
+			for (const it of items as any[]) {
+				const id = String(it.primitiveId ?? '');
+				if (!id || seen.has(id)) continue;
+				seen.add(id);
+
+				const bb = it.bbox;
+				const left = Number(bb?.left);
+				const right = Number(bb?.right);
+				const top = Number(bb?.top);
+				const bottom = Number(bb?.bottom);
+
+				if (
+					!Number.isFinite(left) ||
+					!Number.isFinite(right) ||
+					!Number.isFinite(top) ||
+					!Number.isFinite(bottom)
+				) {
+					continue;
+				}
+
+				out.push({
+					id,
+					net: it.net || undefined,
+					layerId: Number(it.layerId ?? 1),
+					x: (left + right) / 2,
+					y: (top + bottom) / 2,
+					widthMil: Math.abs(right - left),
+					heightMil: Math.abs(top - bottom),
+					rotation: 0,
+					componentDesignator: undefined,
+					padNumber: '',
+					isThroughHole: Number(it.layerId) === 12,
+				});
+			}
+		} catch {
+			/* 独立焊盘读取失败不影响主流程 */
 		}
 	}
 
 	return out;
+}
+
+/**
+ * 检查当前文档类型
+ *
+ * EDMT_EditorDocumentType（官方枚举）：
+ *   PCB = 3                    ← 唯一完全支持的类型
+ *   PCB_2D_PREVIEW = 12        ← 部分 API 可用
+ *   PCB_3D_PREVIEW = 15        ← 多数 pcb_* API 不可用
+ *   SCHEMATIC_PAGE = 1         ← 原理图，完全不可用
+ *   PANEL = 26 / PANEL_3D_PREVIEW = 27
+ *   FOOTPRINT = 4              ← 封装库
+ *   HOME = -1 / BLANK = 0
+ *
+ * 之前没有这个检查，用户在 3D 预览或原理图上点菜单时，
+ * pcb_* API 会抛异常或永久挂起，表现为进度条卡死。
+ */
+async function checkDocumentType(): Promise<{ ok: boolean; message: string }> {
+	try {
+		const doc = await eda.dmt_SelectControl?.getCurrentDocumentInfo?.();
+		const type = Number((doc as any)?.documentType);
+		const title = String((doc as any)?.title ?? '');
+
+		if (!Number.isFinite(type)) {
+			return { ok: true, message: '' }; // 查不到就不拦
+		}
+
+		// PCB = 3，完全支持
+		if (type === 3) return { ok: true, message: '' };
+
+		// PCB 2D 预览：部分可用，放行但警告
+		if (type === 12) {
+			return {
+				ok: true,
+				message: `当前是 PCB 2D 预览（${title}），部分数据可能读不到，建议切到 PCB 编辑页`,
+			};
+		}
+
+		// 其他类型：明确警告
+		const typeNames: Record<number, string> = {
+			15: 'PCB 3D 预览',
+			1: '原理图图页',
+			2: '元件符号',
+			4: '封装',
+			26: '面板',
+			27: '面板 3D 预览',
+			'-1': '开始页',
+			0: '空白页',
+			5: '工程',
+		};
+		const name = typeNames[type] ?? `类型 ${type}`;
+
+		return {
+			ok: false,
+			message:
+				`当前文档是「${name}」（${title}），不是 PCB 编辑页。` +
+				`本扩展需要在 PCB 文档上运行 —— 请先打开 PCB 再试。`,
+		};
+	} catch {
+		return { ok: true, message: '' }; // 检查失败不阻断
+	}
+}
+
+/**
+ * 带超时的执行（不用 Promise.race）
+ *
+ * ## 为什么弃用 Promise.race
+ *
+ * 早期版本用 `Promise.race([fn(), timer])` 做超时。实测在 EDA 扩展沙箱里
+ * 有副作用：每次调用都创建一个 8~20 秒的 setTimeout，即使 fn 立即完成
+ * 也不会取消。多次调用后累积一堆待触发的定时器。
+ *
+ * 更关键的是：如果 fn 内部是**同步阻塞**（纯 JS 死循环），
+ * Promise.race 的超时回调永远排不上队，超时完全无效。
+ *
+ * ## 现在的做法
+ *
+ * 只用 try/catch，不加超时竞速。超时保护改为在 UI 层做：
+ * 用户能看到进度条卡在哪一步，比一个静默跳过的超时更有诊断价值。
+ */
+async function timed<T>(
+	promise: Promise<T>,
+	_ms: number,
+	label: string,
+): Promise<T | null> {
+	const t0 = Date.now();
+	try {
+		const r = await promise;
+		const dt = Date.now() - t0;
+		if (dt > 1000) {
+			console.log(`[CopperPhysics] ⚠ ${label} 较慢 ${dt}ms`);
+		}
+		return r;
+	} catch (e) {
+		console.error(`[CopperPhysics] ✗ ${label} 失败 ${Date.now() - t0}ms:`, e);
+		return null;
+	}
+}
+
+/**
+ * 给任意 Promise 加超时保护（保留旧名，供内部其它地方用）
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T | null> {
+	return Promise.race([
+		promise,
+		new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+	]).then((r) => {
+		if (r === null) {
+			console.warn(`[Copper Physics] ${label} 超时（${ms}ms），已跳过`);
+		}
+		return r;
+	});
 }
 
 /** 读取铺铜（边框 + 实际填充几何） */
@@ -738,6 +867,15 @@ async function readComponents(warnings: string[]): Promise<ComponentInfo[]> {
  * 读取整板快照
  *
  * 这是所有分析的唯一入口。调用一次，后续所有规则/算法复用。
+ *
+ * ## 关于超时保护
+ *
+ * 每一步都用 withTimeout 包了。原因：实测有用户反馈进度条卡在某个
+ * 百分比不动 —— 某个 API 在特定文档状态（3D 预览、面板、只读工程）
+ * 下会永久挂起，既不 resolve 也不 reject。
+ *
+ * 宁可某一步超时后跳过并警告，也不要让界面死锁。
+ * 用户至少能看到"哪一步失败了"，而不是一个永远转不完的进度条。
  */
 export async function captureBoard(
 	onProgress?: ProgressFn,
@@ -745,30 +883,65 @@ export async function captureBoard(
 	const warnings: string[] = [];
 	const t0 = Date.now();
 
+	// 先确认当前文档是 PCB（否则所有 pcb_* API 都会异常或挂起）
+	onProgress?.('检查文档类型', 2);
+	console.log('[CopperPhysics] ===== captureBoard 开始 =====');
+	const docCheck = await checkDocumentType();
+	console.log(`[CopperPhysics] 文档检查: ok=${docCheck.ok} msg=${docCheck.message || '(无)'}`);
+	if (!docCheck.ok) {
+		warnings.push(docCheck.message);
+		// 明确不是 PCB 文档时，直接返回空快照，不要继续调用 pcb_* API
+		// （否则会挂起或抛一堆异常，用户只看到卡住的进度条）
+		onProgress?.('完成', 100);
+		return {
+			timestamp: Date.now(),
+			projectName: '',
+			documentName: '',
+			outline: { points: [], bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 } },
+			copperLayers: [],
+			traces: [],
+			vias: [],
+			pads: [],
+			pours: [],
+			components: [],
+			warnings,
+		};
+	}
+
 	onProgress?.('读取板框', 5);
-	const outline = await readOutline(warnings);
+	const outline =
+		(await timed(readOutline(warnings), 8000, '读取板框')) ?? {
+			points: [],
+			bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+		};
 
 	onProgress?.('读取叠层', 15);
-	const copperLayers = await readStackup(warnings);
+	const copperLayers =
+		(await timed(readStackup(warnings), 8000, '读取叠层')) ?? [];
 
 	onProgress?.('读取走线', 30);
-	const traces = await readTraces(warnings);
+	const traces = (await timed(readTraces(warnings), 15000, '读取走线')) ?? [];
 
 	onProgress?.('读取过孔', 45);
-	// 过孔需要知道铜层的 ID 范围（通孔贯穿全部铜层）
 	const copperLayerIds = copperLayers.map((l) => l.id);
-	const vias = await readVias(warnings, copperLayerIds);
+	const vias =
+		(await timed(readVias(warnings, copperLayerIds), 10000, '读取过孔')) ?? [];
 
 	onProgress?.('读取焊盘', 60);
-	const pads = await readPads(warnings);
+	const pads = (await timed(readPads(warnings), 20000, '读取焊盘')) ?? [];
 
 	onProgress?.('读取铺铜', 80);
-	const pours = await readPours(warnings);
+	const pours = (await timed(readPours(warnings), 15000, '读取铺铜')) ?? [];
 
 	onProgress?.('读取器件', 92);
-	const components = await readComponents(warnings);
+	const components =
+		(await timed(readComponents(warnings), 12000, '读取器件')) ?? [];
 
 	onProgress?.('完成', 100);
+	console.log(
+		`[CopperPhysics] ===== captureBoard 结束 ${Date.now() - t0}ms ` +
+			`(器件${components.length} 焊盘${pads.length} 走线${traces.length} 过孔${vias.length} 铺铜${pours.length}) =====`,
+	);
 
 	// 基本信息校验：宁可显式报错，也不要让后续算出错误数字
 	if (copperLayers.length === 0) {

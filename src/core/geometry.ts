@@ -33,12 +33,24 @@ type SourceToken = string | number;
 /**
  * 把 EasyEDA 的 TPCB_PolygonSourceArray 解析成点数组
  *
- * 支持的模式：
- *   ① `x1 y1 L x2 y2 x3 y3 ...`      直线段
- *   ② `startX startY ARC angle endX endY`    两点圆弧
- *   ③ `startX startY CARC angle endX endY`   中心圆弧
- *   ④ `R x y width height rot round`         矩形
- *   ⑤ `CIRCLE cx cy radius`                  圆
+ * ## 真实数据格式（从 EasyEDA 实抓，务必按这个来）
+ *
+ * 铺铜填充的真实 source 长这样：
+ *
+ *   [181.98, 112.93, "L", 182.72, 109.71, 183.35, 106.46, 183.87, 103.19, ...]
+ *    ↑起点x    ↑起点y   ↑标记  ↑后续全是隐式连续点
+ *
+ *   [12.22, 110.38, "L", 9.07, 110.38, "ARC", 180, 9.07, 103.62, "L", ...]
+ *                      ↑x     ↑y      ↑tag  ↑角度 ↑终点x   ↑终点y
+ *
+ * **关键规则**（这里踩过死循环的坑）：
+ *   1. 数组以 `x y` 开头（起点），之后跟一个标记（L/ARC/CARC）
+ *   2. `L` 之后的所有数字对都是隐式连续点，直到遇到下一个非数字标记
+ *   3. `ARC` / `CARC` 紧跟 `angle endX endY` 三个数，**不是** `startX startY angle...`
+ *      —— 起点是【前一个点】，已在前面的数字对里给过了
+ *
+ * 早期实现把 ARC 当成 `startX startY ARC angle endX endY` 解析，
+ * 索引整体错位 → 读到 undefined → NaN → 循环变量不前进 → **死循环卡死界面**。
  *
  * @param source 源数组
  * @param flipY  是否翻转 Y 轴（source 是 SVG 坐标，需翻转为笛卡尔）
@@ -50,12 +62,11 @@ export function parsePolygonSource(
 	arcSegmentsPer90 = 8,
 ): number[][] {
 	const pts: number[][] = [];
-	let i = 0;
+	if (!Array.isArray(source) || source.length === 0) return pts;
 
-	// 坐标系转换
 	const conv = (y: number) => (flipY ? -y : y);
 
-	// 圆弧展开：给定起点、终点、扫角，插值出中间点
+	/** 圆弧展开：从当前点走到终点，扫过 angleDeg */
 	const emitArc = (
 		sx: number,
 		sy: number,
@@ -63,147 +74,152 @@ export function parsePolygonSource(
 		ey: number,
 		angleDeg: number,
 	) => {
-		// 弦长
 		const chord = Math.hypot(ex - sx, ey - sy);
-		if (chord < 1e-9) return;
+		// 弦长为 0 或角度为 0：退化成直线，直接落终点
+		if (chord < 1e-9 || !Number.isFinite(angleDeg) || Math.abs(angleDeg) < 1e-9) {
+			pts.push([ex, conv(ey)]);
+			return;
+		}
 
-		// 由弦长与圆心角求半径：R = chord / (2·sin(θ/2))
 		const halfRad = (Math.abs(angleDeg) * Math.PI) / 180 / 2;
 		const sinHalf = Math.sin(halfRad);
 		if (Math.abs(sinHalf) < 1e-12) {
-			// 几乎直线
 			pts.push([ex, conv(ey)]);
 			return;
 		}
 		const R = chord / (2 * sinHalf);
 
-		// 弦中点
 		const mx = (sx + ex) / 2;
 		const my = (sy + ey) / 2;
 
-		// 弦的单位方向向量
 		const dx = (ex - sx) / chord;
 		const dy = (ey - sy) / chord;
-
-		// 弦的左侧法向（把方向向量逆时针转 90 度）
 		const nx = -dy;
 		const ny = dx;
 
-		// 圆心到弦的距离
 		const h = Math.sqrt(Math.max(0, R * R - (chord / 2) * (chord / 2)));
 
-		// 圆心在弦的哪一侧？
-		//
-		// 关键：在 SVG（Y 向下）坐标系里，"正角度"是顺时针扫。
-		// 顺时针扫时，圆心在弦方向的【右侧】。
-		// 我们的法向 (nx, ny) 是【左侧】，所以正角度要用 -1。
-		//
-		// 另外注意：这里所有运算都还在 SVG 坐标系里，
-		// Y 翻转在最后一步 conv() 才做，所以判断侧别时不能混用。
+		// SVG 里正角度是顺时针，圆心在弦方向右侧 → 用 -1
 		const side = angleDeg >= 0 ? -1 : 1;
 		const cx = mx + nx * h * side;
 		const cy = my + ny * h * side;
 
-		// 起点相对圆心的角度（SVG 坐标）
 		const startAng = Math.atan2(sy - cy, sx - cx);
 		const sweep = (angleDeg * Math.PI) / 180;
 
-		// 段数：按 90 度分段缩放
 		const segs = Math.max(2, Math.ceil((Math.abs(angleDeg) / 90) * arcSegmentsPer90));
 
 		for (let s = 1; s <= segs; s++) {
 			const t = s / segs;
 			const a = startAng + sweep * t;
-			const px = cx + R * Math.cos(a);
-			const py = cy + R * Math.sin(a);
-			pts.push([px, conv(py)]);
+			pts.push([cx + R * Math.cos(a), conv(cy + R * Math.sin(a))]);
 		}
 	};
+
+	let i = 0;
+	const isNum = (v: SourceToken): boolean => typeof v === 'number' && Number.isFinite(v);
 
 	while (i < source.length) {
 		const tok = source[i];
 
-		// 模式 ④：矩形
+		// ---- 模式 ④：矩形 R x y width height rot round ----
 		if (tok === 'R') {
 			const x = Number(source[i + 1]);
 			const y = Number(source[i + 2]);
 			const w = Number(source[i + 3]);
 			const hgt = Number(source[i + 4]);
 			const rot = Number(source[i + 5] ?? 0);
-			const round = Number(source[i + 6] ?? 0);
-
-			// 矩形四角，按旋转角度变换
-			const rad = (rot * Math.PI) / 180;
-			const cos = Math.cos(rad);
-			const sin = Math.sin(rad);
-			const corners: Array<[number, number]> = [
-				[0, 0],
-				[w, 0],
-				[w, hgt],
-				[0, hgt],
-			];
-			for (const [lx, ly] of corners) {
-				// 绕左上角旋转
-				const rx = x + lx * cos - ly * sin;
-				const ry = y + lx * sin + ly * cos;
-				pts.push([rx, conv(ry)]);
-			}
-			// 圆角矩形按直角处理（栅格化时误差 < 圆角半径，可接受）
-			if (round > 0) {
-				// 无操作：已在注释中说明
+			if (
+				Number.isFinite(x) &&
+				Number.isFinite(y) &&
+				Number.isFinite(w) &&
+				Number.isFinite(hgt)
+			) {
+				const rad = ((rot || 0) * Math.PI) / 180;
+				const cos = Math.cos(rad);
+				const sin = Math.sin(rad);
+				for (const [lx, ly] of [
+					[0, 0],
+					[w, 0],
+					[w, hgt],
+					[0, hgt],
+				] as Array<[number, number]>) {
+					pts.push([x + lx * cos - ly * sin, conv(y + lx * sin + ly * cos)]);
+				}
 			}
 			i += 7;
 			continue;
 		}
 
-		// 模式 ⑤：圆
+		// ---- 模式 ⑤：圆 CIRCLE cx cy radius ----
 		if (tok === 'CIRCLE') {
 			const cx = Number(source[i + 1]);
 			const cy = Number(source[i + 2]);
 			const r = Number(source[i + 3]);
-			const segs = Math.max(16, arcSegmentsPer90 * 4);
-			for (let s = 0; s < segs; s++) {
-				const a = (2 * Math.PI * s) / segs;
-				pts.push([cx + r * Math.cos(a), conv(cy + r * Math.sin(a))]);
+			if (Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(r) && r > 0) {
+				const segs = Math.max(16, arcSegmentsPer90 * 4);
+				for (let s = 0; s < segs; s++) {
+					const a = (2 * Math.PI * s) / segs;
+					pts.push([cx + r * Math.cos(a), conv(cy + r * Math.sin(a))]);
+				}
 			}
 			i += 4;
 			continue;
 		}
 
-		// 模式 ②③：ARC / CARC —— 前两个数是起点，最后两个是终点
-		if (tok === 'ARC' || tok === 'CARC') {
-			// 形式：startX startY ARC angle endX endY
-			// 但起点在 tag 之前，所以要先看前面的两个数字
-			// 这里处理"tag 在前"的变体不太可能，实际格式是数字在前
-			i += 1;
-			continue;
-		}
-
-		// 模式 ①：数字（坐标点），后面可能跟 L / ARC / CARC
-		if (typeof tok === 'number' || (!Number.isNaN(Number(tok)) && tok !== '')) {
-			const x = Number(source[i]);
+		// ---- 数字对：坐标点 ----
+		if (isNum(tok)) {
+			const x = Number(tok);
 			const y = Number(source[i + 1]);
+
+			if (!Number.isFinite(y)) {
+				// 孤立的数字，跳过
+				i += 1;
+				continue;
+			}
+
+			// 前一个点（圆弧的起点）
+			const prev = pts.length > 0 ? pts[pts.length - 1] : null;
+
 			const next = source[i + 2];
 
-			if (next === 'L') {
-				// 起点
-				pts.push([x, conv(y)]);
-				i += 3;
-			} else if (next === 'ARC' || next === 'CARC') {
-				// startX startY ARC angle endX endY
+			if (next === 'ARC' || next === 'CARC') {
+				// 格式：x y ARC angle endX endY
+				// 起点是 (x, y) 本身（y 要翻回去）
 				const angle = Number(source[i + 3]);
 				const ex = Number(source[i + 4]);
 				const ey = Number(source[i + 5]);
-				emitArc(x, y, ex, ey, angle);
-				i += 6;
-			} else {
-				// 连续点（隐式直线）
-				pts.push([x, conv(y)]);
-				i += 2;
+
+				if (Number.isFinite(angle) && Number.isFinite(ex) && Number.isFinite(ey)) {
+					// 起点 (x, y) 加入（若尚未加）
+					const startY = flipY ? -y : y;
+					if (!prev || Math.abs(prev[0] - x) > 1e-9 || Math.abs(prev[1] - startY) > 1e-9) {
+						pts.push([x, startY]);
+					}
+					emitArc(x, y, ex, ey, angle);
+					i += 6;
+				} else {
+					// 数据不完整，只记起点
+					pts.push([x, conv(y)]);
+					i += 3;
+				}
+				continue;
 			}
+
+			if (next === 'L') {
+				// 起点，后面跟隐式连续点
+				pts.push([x, conv(y)]);
+				i += 3;
+				continue;
+			}
+
+			// 隐式连续点（L 模式下的一串 x y）
+			pts.push([x, conv(y)]);
+			i += 2;
 			continue;
 		}
 
+		// 未知标记：跳过，但**必须前进**，否则死循环
 		i += 1;
 	}
 
