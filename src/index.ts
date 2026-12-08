@@ -20,6 +20,7 @@ import {
 	type Severity,
 } from './core/diagnostics';
 import { solveIRDrop, type IRSolveResult } from './core/ir';
+import { buildHeatmapPayload, type HeatmapPayload } from './core/heatmap';
 import type { BoardSnapshot } from './core/types';
 
 /** 缓存最近一次快照，避免重复读取（读一遍板子约 400ms） */
@@ -305,8 +306,17 @@ export async function analyzeIRDrop(): Promise<void> {
 						hideProgress();
 
 						lastIRResult = result;
+
+						// 6. 如果成功，把热力图数据准备好（供 IFrame 用）
+						if (result.ok && result.grid) {
+							const payload = buildHeatmapPayload(result, result.grid);
+							await publishHeatmap(payload);
+						}
+
+						// 7. 显示结果
+						const msg = buildIRReport(result);
 						eda.sys_Dialog.showInformationMessage(
-							buildIRReport(result),
+							result.ok ? `${msg}\n\n热力图已就绪，可运行「④ 查看热力图」。` : msg,
 							'IR Drop 分析结果',
 						);
 					} catch (e) {
@@ -324,6 +334,92 @@ export async function analyzeIRDrop(): Promise<void> {
 
 /** 缓存最近一次 IR 结果，供导出用 */
 let lastIRResult: IRSolveResult | null = null;
+
+/** 缓存最近一次热力图数据 */
+let lastHeatmap: HeatmapPayload | null = null;
+
+/** 热力图在 storage 里的键名 */
+const HEATMAP_STORAGE_KEY = 'copperPhysicsHeatmap';
+
+/**
+ * 把热力图数据发布到 IFrame 能读到的地方
+ *
+ * 为什么要双通道：
+ *   官方没有任何 IFrame ↔ 主线程通信的文档保证。
+ *   SYS_Storage 是官方推荐的跨上下文存储（eext-jlc-order-dfm-checker 用它传 pcbDfmReportData），
+ *   但 IFrame 里能不能调 eda.sys_Storage 也不确定（eda 挂在主线程全局上）。
+ *   所以同时写 localStorage —— 如果 IFrame 与主线程同源，localStorage 一定共享。
+ *
+ *   两条路任一生效，IFrame 就能渲染。
+ */
+async function publishHeatmap(payload: HeatmapPayload): Promise<void> {
+	lastHeatmap = payload;
+	const json = JSON.stringify(payload);
+
+	// 通道 1：localStorage（同源共享，最可靠）
+	try {
+		localStorage.setItem(HEATMAP_STORAGE_KEY, json);
+	} catch (e) {
+		// JSON 太大时可能超 localStorage 配额（通常 5MB）
+		const sizeKB = Math.round(json.length / 1024);
+		eda.sys_Dialog.showInformationMessage(
+			`热力图数据 ${sizeKB}KB 写入 localStorage 失败：${String(e)}\n` +
+				`可以试试减小栅格精度，或只用结果面板看数字。`,
+			'提示',
+		);
+	}
+
+	// 通道 2：SYS_Storage（官方扩展间通道）
+	try {
+		await eda.sys_Storage.setExtensionUserConfig(HEATMAP_STORAGE_KEY, json);
+	} catch {
+		/* 通道 2 失败不影响通道 1 */
+	}
+}
+
+/** 打开热力图面板 */
+export async function openHeatmap(): Promise<void> {
+	if (!lastHeatmap && !lastIRResult) {
+		eda.sys_Dialog.showInformationMessage(
+			'还没有仿真结果。\n\n请先运行「③ IR Drop 压降分析」。',
+			'提示',
+		);
+		return;
+	}
+
+	try {
+		// 如果之前打开过，先显示
+		const exists = await eda.sys_IFrame.isIFrameAlreadyExist?.('copperPhysicsHeatmap');
+		if (exists) {
+			eda.sys_IFrame.showIFrame?.('copperPhysicsHeatmap');
+			return;
+		}
+
+		const opened = await eda.sys_IFrame.openIFrame(
+			'/iframe/index.html',
+			980,
+			700,
+			'copperPhysicsHeatmap',
+			{
+				title: '压降热力图',
+				maximizeButton: true,
+				minimizeButton: true,
+			},
+		);
+
+		if (!opened) {
+			eda.sys_Dialog.showInformationMessage(
+				'打开热力图窗口失败。\n\n数字结果仍可在分析时查看。',
+				'提示',
+			);
+		}
+	} catch (e) {
+		eda.sys_Dialog.showInformationMessage(
+			`打开热力图失败：${String(e)}\n\n（IFrame 可能不可用，数字结果不受影响）`,
+			'提示',
+		);
+	}
+}
 
 /** 生成 IR Drop 报告文本 */
 function buildIRReport(r: IRSolveResult): string {

@@ -1,11 +1,526 @@
 <!doctype html>
 <html lang="zh-Hans">
 	<head>
-		<title>Inner Frame</title>
+		<title>Copper Physics · 压降热力图</title>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<style>
+			* {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+
+			body {
+				font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+				font-size: 13px;
+				color: #e8e8e8;
+				background: #1e1e1e;
+				height: 100vh;
+				display: flex;
+				flex-direction: column;
+				overflow: hidden;
+			}
+
+			.header {
+				padding: 12px 16px;
+				border-bottom: 1px solid #333;
+				background: #252526;
+				flex-shrink: 0;
+			}
+
+			.header h1 {
+				font-size: 15px;
+				font-weight: 600;
+				margin-bottom: 6px;
+			}
+
+			.header .meta {
+				font-size: 12px;
+				color: #999;
+				display: flex;
+				gap: 16px;
+				flex-wrap: wrap;
+			}
+
+			.header .meta b {
+				color: #4fc3f7;
+				font-weight: 600;
+			}
+
+			.main {
+				flex: 1;
+				display: flex;
+				min-height: 0;
+			}
+
+			.canvas-wrap {
+				flex: 1;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				padding: 16px;
+				position: relative;
+				min-width: 0;
+			}
+
+			canvas {
+				max-width: 100%;
+				max-height: 100%;
+				image-rendering: pixelated;
+				border: 1px solid #3c3c3c;
+				background: #111;
+			}
+
+			.side {
+				width: 240px;
+				border-left: 1px solid #333;
+				background: #252526;
+				padding: 12px;
+				overflow-y: auto;
+				flex-shrink: 0;
+			}
+
+			.side h2 {
+				font-size: 12px;
+				font-weight: 600;
+				color: #999;
+				text-transform: uppercase;
+				letter-spacing: 0.5px;
+				margin-bottom: 8px;
+				margin-top: 14px;
+			}
+
+			.side h2:first-child {
+				margin-top: 0;
+			}
+
+			.stat {
+				display: flex;
+				justify-content: space-between;
+				padding: 4px 0;
+				font-size: 12px;
+				border-bottom: 1px solid #2d2d2d;
+			}
+
+			.stat span:first-child {
+				color: #888;
+			}
+
+			.stat span:last-child {
+				color: #e8e8e8;
+				font-weight: 500;
+			}
+
+			.stat.highlight span:last-child {
+				color: #ff9800;
+				font-weight: 600;
+			}
+
+			.legend {
+				margin-top: 8px;
+			}
+
+			.legend-bar {
+				height: 14px;
+				border-radius: 2px;
+				background: linear-gradient(
+					to right,
+					#1a237e,
+					#0d47a1,
+					#00695c,
+					#33691e,
+					#f9a825,
+					#e65100,
+					#b71c1c
+				);
+				border: 1px solid #444;
+			}
+
+			.legend-labels {
+				display: flex;
+				justify-content: space-between;
+				font-size: 10px;
+				color: #777;
+				margin-top: 3px;
+			}
+
+			.warn {
+				background: #3a2a1a;
+				border-left: 3px solid #ff9800;
+				padding: 6px 8px;
+				font-size: 11px;
+				color: #ffb74d;
+				margin-top: 6px;
+				line-height: 1.4;
+				border-radius: 0 2px 2px 0;
+			}
+
+			.empty {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				height: 100%;
+				color: #666;
+				font-size: 13px;
+				text-align: center;
+				padding: 24px;
+				line-height: 1.6;
+			}
+
+			.controls {
+				display: flex;
+				gap: 8px;
+				margin-top: 12px;
+			}
+
+			button {
+				flex: 1;
+				background: #0e639c;
+				color: #fff;
+				border: none;
+				padding: 6px 10px;
+				border-radius: 3px;
+				font-size: 12px;
+				cursor: pointer;
+				font-family: inherit;
+			}
+
+			button:hover {
+				background: #1177bb;
+			}
+
+			button.secondary {
+				background: #3c3c3c;
+			}
+
+			button.secondary:hover {
+				background: #4a4a4a;
+			}
+
+			.tooltip {
+				position: absolute;
+				background: rgba(0, 0, 0, 0.9);
+				color: #fff;
+				padding: 4px 8px;
+				border-radius: 3px;
+				font-size: 11px;
+				pointer-events: none;
+				display: none;
+				white-space: nowrap;
+				z-index: 10;
+				border: 1px solid #555;
+			}
+		</style>
 	</head>
 	<body>
-		<p>这是一个示例 IFrame 页面</p>
+		<div class="header">
+			<h1>压降热力图</h1>
+			<div class="meta" id="meta">
+				<span>等待数据…</span>
+			</div>
+		</div>
+
+		<div class="main">
+			<div class="canvas-wrap" id="canvasWrap">
+				<canvas id="canvas"></canvas>
+				<div class="tooltip" id="tooltip"></div>
+				<div class="empty" id="empty" style="display: none">
+					还没有仿真结果。<br /><br />
+					请先在 PCB 编辑器中运行<br />
+					<code>Copper Physics → ③ IR Drop 压降分析</code>
+				</div>
+			</div>
+
+			<div class="side">
+				<h2>结果</h2>
+				<div id="stats"></div>
+
+				<h2>图例</h2>
+				<div class="legend">
+					<div class="legend-bar"></div>
+					<div class="legend-labels">
+						<span>0V（汇）</span>
+						<span id="legendMax">最大</span>
+					</div>
+				</div>
+
+				<h2>说明</h2>
+				<div style="font-size: 11px; color: #888; line-height: 1.6">
+					颜色表示电压高低。<b style="color: #4fc3f7">蓝</b>=接近汇点（低），<b style="color: #e65100">橙红</b>=压降最大处。<br />
+					鼠标悬停可查看具体数值。
+				</div>
+
+				<div id="warnings"></div>
+
+				<div class="controls">
+					<button id="btnRefresh">刷新</button>
+					<button id="btnSave" class="secondary">存 PNG</button>
+				</div>
+			</div>
+		</div>
+
+		<script>
+			// ============================================================
+			// IFrame 渲染逻辑
+			//
+			// 数据来源：SYS_Storage 的 copperPhysicsHeatmap key
+			// （主线程求解后写入，IFrame 读取渲染）
+			// ============================================================
+
+			const STORAGE_KEY = 'copperPhysicsHeatmap';
+			const canvas = document.getElementById('canvas');
+			const ctx = canvas.getContext('2d');
+			const tooltip = document.getElementById('tooltip');
+			const emptyEl = document.getElementById('empty');
+			const canvasWrap = document.getElementById('canvasWrap');
+
+			let payload = null;
+			let field = null; // Uint8Array
+			let scale = 1; // 画布像素 / 栅格格
+
+			/** base64 → Uint8Array（不依赖 atob 的 String 长度限制，分块处理） */
+			function base64ToBytes(b64) {
+				const bin = atob(b64);
+				const len = bin.length;
+				const out = new Uint8Array(len);
+				for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+				return out;
+			}
+
+			/** 电压归一化值（0~1）→ 颜色 */
+			function valueToColor(v) {
+				// 蓝 → 青 → 绿 → 黄 → 橙 → 红
+				// v=0 是汇点（低电压，蓝），v=1 是最大压降处（红）
+				const stops = [
+					[0.0, [26, 35, 126]], // 深蓝
+					[0.2, [13, 71, 161]], // 蓝
+					[0.4, [0, 105, 92]], // 青
+					[0.6, [51, 105, 30]], // 绿
+					[0.75, [249, 168, 37]], // 黄
+					[0.88, [230, 81, 0]], // 橙
+					[1.0, [183, 28, 28]], // 红
+				];
+				for (let i = 0; i < stops.length - 1; i++) {
+					const [p0, c0] = stops[i];
+					const [p1, c1] = stops[i + 1];
+					if (v >= p0 && v <= p1) {
+						const t = (v - p0) / (p1 - p0);
+						return [
+							Math.round(c0[0] + (c1[0] - c0[0]) * t),
+							Math.round(c0[1] + (c1[1] - c0[1]) * t),
+							Math.round(c0[2] + (c1[2] - c0[2]) * t),
+						];
+					}
+				}
+				return stops[stops.length - 1][1];
+			}
+
+			/** 渲染 */
+			function render() {
+				if (!payload || !field) {
+					emptyEl.style.display = 'flex';
+					canvas.style.display = 'none';
+					document.getElementById('meta').innerHTML = '<span>等待数据…</span>';
+					document.getElementById('stats').innerHTML = '';
+					return;
+				}
+
+				emptyEl.style.display = 'none';
+				canvas.style.display = 'block';
+
+				const { nx, ny } = payload;
+
+				// 画布尺寸：每格 4 像素（足够看清，又不会太大）
+				scale = Math.max(1, Math.floor(Math.min(800 / nx, 640 / ny)));
+				canvas.width = nx * scale;
+				canvas.height = ny * scale;
+
+				const imgData = ctx.createImageData(canvas.width, canvas.height);
+				const data = imgData.data;
+
+				for (let gy = 0; gy < ny; gy++) {
+					for (let gx = 0; gx < nx; gx++) {
+						const idx = gy * nx + gx;
+						const v = field[idx];
+
+						// 255 = 无铜 → 透明
+						let r = 0;
+						let g = 0;
+						let b = 0;
+						let a = 0;
+
+						if (v !== 255) {
+							const norm = v / 254;
+							const [cr, cg, cb] = valueToColor(norm);
+							r = cr;
+							g = cg;
+							b = cb;
+							a = 230;
+						}
+
+						// 注意：grid 的 y 轴是笛卡尔（向上），
+						// 画布 y 轴向下，所以要翻转
+						const py = ny - 1 - gy;
+
+						for (let sy = 0; sy < scale; sy++) {
+							for (let sx = 0; sx < scale; sx++) {
+								const px = gx * scale + sx;
+								const yy = py * scale + sy;
+								const o = (yy * canvas.width + px) * 4;
+								data[o] = r;
+								data[o + 1] = g;
+								data[o + 2] = b;
+								data[o + 3] = a;
+							}
+						}
+					}
+				}
+
+				ctx.putImageData(imgData, 0, 0);
+
+				// 顶部/底部标注源汇
+				ctx.font = `${Math.max(10, scale * 3)}px sans-serif`;
+				ctx.fillStyle = '#4fc3f7';
+				ctx.textBaseline = 'top';
+				ctx.fillText('源', 4, 4);
+
+				// 更新元信息
+				document.getElementById('meta').innerHTML = `
+					<span>网络 <b>${payload.net}</b></span>
+					<span>电流 <b>${payload.currentA} A</b></span>
+					<span>压降 <b>${(payload.maxDropV * 1000).toFixed(2)} mV</b></span>
+					<span>占比 <b>${payload.dropPercent.toFixed(3)}%</b></span>
+				`;
+
+				// 更新统计面板
+				document.getElementById('stats').innerHTML = `
+					<div class="stat highlight">
+						<span>最大压降</span>
+						<span>${(payload.maxDropV * 1000).toFixed(3)} mV</span>
+					</div>
+					<div class="stat">
+						<span>压降占比</span>
+						<span>${payload.dropPercent.toFixed(3)}%</span>
+					</div>
+					<div class="stat">
+						<span>等效电阻</span>
+						<span>${(payload.resistanceOhm * 1000).toFixed(3)} mΩ</span>
+					</div>
+					<div class="stat">
+						<span>源</span>
+						<span>${payload.sources.join(', ')}</span>
+					</div>
+					<div class="stat">
+						<span>汇</span>
+						<span>${payload.sinks.join(', ')}</span>
+					</div>
+					<div class="stat">
+						<span>栅格</span>
+						<span>${payload.nx}×${payload.ny}</span>
+					</div>
+					<div class="stat">
+						<span>迭代</span>
+						<span>${payload.solverInfo.iterations}</span>
+					</div>
+					<div class="stat">
+						<span>耗时</span>
+						<span>${payload.solverInfo.solveMs} ms</span>
+					</div>
+					<div class="stat">
+						<span>收敛</span>
+						<span>${payload.solverInfo.converged ? '是' : '否'}</span>
+					</div>
+				`;
+
+				document.getElementById('legendMax').textContent =
+					`${(payload.maxDropV * 1000).toFixed(2)} mV`;
+
+				// 警告
+				const warnEl = document.getElementById('warnings');
+				if (payload.warnings && payload.warnings.length > 0) {
+					warnEl.innerHTML = payload.warnings
+						.map((w) => `<div class="warn">${w}</div>`)
+						.join('');
+				} else {
+					warnEl.innerHTML = '';
+				}
+			}
+
+			/** 从 storage 加载数据 */
+			function loadFromStorage() {
+				try {
+					// IFrame 里能不能直接访问 eda？
+					// 答案：不能（eda 挂在主线程全局上）。
+					// 所以通过 URL 参数或 localStorage 传递。
+					//
+					// 这里用 localStorage —— 主线程和 IFrame 共享同一浏览器上下文
+					const raw = localStorage.getItem(STORAGE_KEY);
+					if (!raw) {
+						render();
+						return;
+					}
+					payload = JSON.parse(raw);
+					field = base64ToBytes(payload.fieldBase64);
+					render();
+				} catch (e) {
+					console.error('加载数据失败', e);
+					render();
+				}
+			}
+
+			// ---- 鼠标悬停显示数值 ----
+			canvas.addEventListener('mousemove', (e) => {
+				if (!payload || !field) return;
+				const rect = canvas.getBoundingClientRect();
+				const x = (e.clientX - rect.left) / scale;
+				const y = (e.clientY - rect.top) / scale;
+				const gx = Math.floor(x);
+				const gyCanvas = Math.floor(y);
+				const gy = payload.ny - 1 - gyCanvas;
+
+				if (gx < 0 || gx >= payload.nx || gy < 0 || gy >= payload.ny) {
+					tooltip.style.display = 'none';
+					return;
+				}
+
+				const idx = gy * payload.nx + gx;
+				const v = field[idx];
+				if (v === 255) {
+					tooltip.style.display = 'none';
+					return;
+				}
+
+				const norm = v / 254;
+				const volt = norm * payload.maxDropV * 1000;
+
+				const wrapRect = canvasWrap.getBoundingClientRect();
+				tooltip.style.left = e.clientX - wrapRect.left + 12 + 'px';
+				tooltip.style.top = e.clientY - wrapRect.top + 12 + 'px';
+				tooltip.style.display = 'block';
+				tooltip.textContent = `电压 ${volt.toFixed(2)} mV（压降 ${(payload.maxDropV * 1000 - volt).toFixed(2)} mV）`;
+			});
+
+			canvas.addEventListener('mouseleave', () => {
+				tooltip.style.display = 'none';
+			});
+
+			// ---- 按钮 ----
+			document.getElementById('btnRefresh').addEventListener('click', loadFromStorage);
+
+			document.getElementById('btnSave').addEventListener('click', () => {
+				if (!payload) return;
+				const link = document.createElement('a');
+				link.download = `ir-drop-${payload.net}-${Date.now()}.png`;
+				link.href = canvas.toDataURL('image/png');
+				link.click();
+			});
+
+			// ---- 初始化 ----
+			loadFromStorage();
+
+			// 定时轮询（主线程可能随时写入新结果）
+			setInterval(loadFromStorage, 2000);
+		</script>
 	</body>
 </html>

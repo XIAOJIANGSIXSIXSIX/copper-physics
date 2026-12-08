@@ -87,6 +87,8 @@ export interface IRSolveResult {
 	voltageField?: Float64Array;
 	/** 用于渲染的场数据（归一化 0~1，仅铜区域有效） */
 	normalizedField?: Float64Array;
+	/** 栅格对象（供热力图渲染用） */
+	grid?: Grid;
 
 	/** 警告 */
 	warnings: string[];
@@ -508,6 +510,7 @@ export async function solveIRDrop(
 		},
 		voltageField: result.x,
 		normalizedField,
+		grid,
 		warnings,
 	};
 }
