@@ -330,6 +330,7 @@
 				canvas.style.display = 'block';
 
 				const { nx, ny } = payload;
+				const isCurrentMode = payload.mode === 'current';
 
 				// 画布尺寸：每格 4 像素（足够看清，又不会太大）
 				scale = Math.max(1, Math.floor(Math.min(800 / nx, 640 / ny)));
@@ -379,62 +380,98 @@
 
 				ctx.putImageData(imgData, 0, 0);
 
-				// 顶部/底部标注源汇
+				// 顶部标注
 				ctx.font = `${Math.max(10, scale * 3)}px sans-serif`;
-				ctx.fillStyle = '#4fc3f7';
+				ctx.fillStyle = isCurrentMode ? '#ff7043' : '#4fc3f7';
 				ctx.textBaseline = 'top';
-				ctx.fillText('源', 4, 4);
+				ctx.fillText(isCurrentMode ? '电流密度' : '电压', 4, 4);
 
 				// 更新元信息
-				document.getElementById('meta').innerHTML = `
-					<span>网络 <b>${payload.net}</b></span>
-					<span>电流 <b>${payload.currentA} A</b></span>
-					<span>压降 <b>${(payload.maxDropV * 1000).toFixed(2)} mV</b></span>
-					<span>占比 <b>${payload.dropPercent.toFixed(3)}%</b></span>
-				`;
+				if (isCurrentMode) {
+					const ci = payload.currentInfo;
+					document.getElementById('meta').innerHTML = `
+						<span>网络 <b>${payload.net}</b></span>
+						<span>电流 <b>${payload.currentA} A</b></span>
+						<span>最大密度 <b>${ci ? ci.maxDensity.toFixed(1) : '-'} A/mm²</b></span>
+						<span>最窄 <b>${ci ? ci.minWidthMil.toFixed(1) : '-'} mil</b></span>
+					`;
+				} else {
+					document.getElementById('meta').innerHTML = `
+						<span>网络 <b>${payload.net}</b></span>
+						<span>电流 <b>${payload.currentA} A</b></span>
+						<span>压降 <b>${(payload.maxDropV * 1000).toFixed(2)} mV</b></span>
+						<span>占比 <b>${payload.dropPercent.toFixed(3)}%</b></span>
+					`;
+				}
 
 				// 更新统计面板
-				document.getElementById('stats').innerHTML = `
-					<div class="stat highlight">
-						<span>最大压降</span>
-						<span>${(payload.maxDropV * 1000).toFixed(3)} mV</span>
-					</div>
-					<div class="stat">
-						<span>压降占比</span>
-						<span>${payload.dropPercent.toFixed(3)}%</span>
-					</div>
-					<div class="stat">
-						<span>等效电阻</span>
-						<span>${(payload.resistanceOhm * 1000).toFixed(3)} mΩ</span>
-					</div>
-					<div class="stat">
-						<span>源</span>
-						<span>${payload.sources.join(', ')}</span>
-					</div>
-					<div class="stat">
-						<span>汇</span>
-						<span>${payload.sinks.join(', ')}</span>
-					</div>
-					<div class="stat">
-						<span>栅格</span>
-						<span>${payload.nx}×${payload.ny}</span>
-					</div>
-					<div class="stat">
-						<span>迭代</span>
-						<span>${payload.solverInfo.iterations}</span>
-					</div>
-					<div class="stat">
-						<span>耗时</span>
-						<span>${payload.solverInfo.solveMs} ms</span>
-					</div>
-					<div class="stat">
-						<span>收敛</span>
-						<span>${payload.solverInfo.converged ? '是' : '否'}</span>
-					</div>
-				`;
-
-				document.getElementById('legendMax').textContent =
-					`${(payload.maxDropV * 1000).toFixed(2)} mV`;
+				if (isCurrentMode) {
+					const ci = payload.currentInfo;
+					document.getElementById('stats').innerHTML = `
+						<div class="stat highlight">
+							<span>最大密度</span>
+							<span>${ci ? ci.maxDensity.toFixed(1) : '-'} A/mm²</span>
+						</div>
+						<div class="stat">
+							<span>最窄宽度</span>
+							<span>${ci ? ci.minWidthMil.toFixed(1) : '-'} mil</span>
+						</div>
+						<div class="stat">
+							<span>热点数</span>
+							<span>${ci ? ci.hotspotCount : 0}</span>
+						</div>
+						<div class="stat">
+							<span>栅格</span>
+							<span>${payload.nx}×${payload.ny}</span>
+						</div>
+						<div class="stat">
+							<span>电流</span>
+							<span>${payload.currentA} A</span>
+						</div>
+					`;
+					document.getElementById('legendMax').textContent = '高密度';
+				} else {
+					document.getElementById('stats').innerHTML = `
+						<div class="stat highlight">
+							<span>最大压降</span>
+							<span>${(payload.maxDropV * 1000).toFixed(3)} mV</span>
+						</div>
+						<div class="stat">
+							<span>压降占比</span>
+							<span>${payload.dropPercent.toFixed(3)}%</span>
+						</div>
+						<div class="stat">
+							<span>等效电阻</span>
+							<span>${(payload.resistanceOhm * 1000).toFixed(3)} mΩ</span>
+						</div>
+						<div class="stat">
+							<span>源</span>
+							<span>${payload.sources.join(', ')}</span>
+						</div>
+						<div class="stat">
+							<span>汇</span>
+							<span>${payload.sinks.join(', ')}</span>
+						</div>
+						<div class="stat">
+							<span>栅格</span>
+							<span>${payload.nx}×${payload.ny}</span>
+						</div>
+						<div class="stat">
+							<span>迭代</span>
+							<span>${payload.solverInfo.iterations}</span>
+						</div>
+						<div class="stat">
+							<span>耗时</span>
+							<span>${payload.solverInfo.solveMs} ms</span>
+						</div>
+						<div class="stat">
+							<span>收敛</span>
+							<span>${payload.solverInfo.converged ? '是' : '否'}</span>
+						</div>
+					`;
+					document.getElementById('legendMax').textContent =
+						`${(payload.maxDropV * 1000).toFixed(2)} mV`;
+				}
 
 				// 警告
 				const warnEl = document.getElementById('warnings');

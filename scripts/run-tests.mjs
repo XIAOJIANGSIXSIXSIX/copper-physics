@@ -31,6 +31,7 @@ const suites = [
 	{ name: 'geometry', desc: '几何解析（坐标系 / 圆弧）' },
 	{ name: 'ir', desc: 'IR Drop 端到端流水线' },
 	{ name: 'heatmap', desc: '热力图数据层（base64 / 归一化）' },
+	{ name: 'current', desc: '电流密度场 + IPC-2152 温升' },
 ];
 
 let totalPassed = 0;

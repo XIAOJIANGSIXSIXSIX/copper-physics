@@ -20,10 +20,10 @@
  *    没有 Web Worker 保证（见 docs/平台能力与性能实测.md）。
  */
 
-import type { BoardSnapshot, PourInfo, TraceSegment, ViaInfo } from './types';
-import { traceResistance, viaResistance, mil2m } from './types';
+import type { BoardSnapshot } from './types';
 import { rasterize, assembleEdges, pointToNode, type Grid, type GridOptions } from './fvm';
-import { parsePolygonSource, type SimplePolygon } from './geometry';
+import type { SimplePolygon } from './geometry';
+import { extractCopperPolygons, polygonsBounds } from './copper-extract';
 import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
 
 /** 求解选项 */
@@ -94,66 +94,7 @@ export interface IRSolveResult {
 	warnings: string[];
 }
 
-/**
- * 从板级快照提取某层某网络的铜几何
- *
- * 铜来源有三类：
- *   1. 铺铜的填充多边形（fills）
- *   2. 该网络在该层的走线（用矩形近似）
- *   3. 通孔焊盘/过孔（用小圆近似）
- *
- * 当前版本（v0.3）：主要用铺铜 + 走线。
- * 过孔作为层间连接在多层求解时再处理。
- */
-function extractCopperRegions(
-	snapshot: BoardSnapshot,
-	net: string,
-	layerId: number,
-	warnings: string[],
-): SimplePolygon[] {
-	const polys: SimplePolygon[] = [];
-
-	// 1. 铺铜填充
-	for (const pour of snapshot.pours) {
-		if (pour.net !== net || pour.layerId !== layerId) continue;
-
-		for (const src of pour.fillPolygons) {
-			if (src.length < 3) continue;
-			polys.push({ outer: src, holes: [] });
-		}
-	}
-
-	// 2. 该层的走线（近似成矩形或圆头多边形）
-	for (const t of snapshot.traces) {
-		if (t.net !== net || t.layerId !== layerId) continue;
-
-		// 走线是个"圆头矩形"（stadium），近似成矩形 + 两端半圆
-		const halfW = t.widthMil / 2;
-		const dx = t.x2 - t.x1;
-		const dy = t.y2 - t.y1;
-		const len = Math.hypot(dx, dy);
-
-		if (len < 1e-6) continue;
-
-		// 单位方向与法向
-		const ux = dx / len;
-		const uy = dy / len;
-		const nx = -uy;
-		const ny = ux;
-
-		// 简化：用矩形（忽略两端半圆，误差是线宽的 1/2，
-		// 对长度远大于宽度的走线可以接受）
-		const pts: number[][] = [
-			[t.x1 + nx * halfW, t.y1 + ny * halfW],
-			[t.x2 + nx * halfW, t.y2 + ny * halfW],
-			[t.x2 - nx * halfW, t.y2 - ny * halfW],
-			[t.x1 - nx * halfW, t.y1 - ny * halfW],
-		];
-		polys.push({ outer: pts, holes: [] });
-	}
-
-	return polys;
-}
+// 铜几何提取已抽到 copper-extract.ts，与电流密度分析共用
 
 /**
  * 从焊盘列表里自动选源/汇
@@ -320,7 +261,7 @@ export async function solveIRDrop(
 
 	// ---- 3. 提取铜几何 ----
 	await progress('提取铜几何', 15);
-	const polys = extractCopperRegions(snapshot, options.net, targetLayer, warnings);
+	const polys = extractCopperPolygons(snapshot, options.net, targetLayer, warnings);
 
 	if (polys.length === 0) {
 		return fail(

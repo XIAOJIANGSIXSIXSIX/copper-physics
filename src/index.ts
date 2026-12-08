@@ -20,7 +20,9 @@ import {
 	type Severity,
 } from './core/diagnostics';
 import { solveIRDrop, type IRSolveResult } from './core/ir';
-import { buildHeatmapPayload, type HeatmapPayload } from './core/heatmap';
+import { buildHeatmapPayload, buildCurrentHeatmapPayload, type HeatmapPayload } from './core/heatmap';
+import { computeCurrentDensity, estimateTemperatureRise, type CurrentDensityResult } from './core/current';
+import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
 import type { BoardSnapshot } from './core/types';
 
 /** 缓存最近一次快照，避免重复读取（读一遍板子约 400ms） */
@@ -340,6 +342,167 @@ let lastHeatmap: HeatmapPayload | null = null;
 
 /** 热力图在 storage 里的键名 */
 const HEATMAP_STORAGE_KEY = 'copperPhysicsHeatmap';
+
+/**
+ * 电流密度分析
+ *
+ * 这个不需要求解器 —— 用 J = I/(w·t)，几十毫秒就能算完。
+ * 主要价值是找窄颈（最容易发热的位置）和估温升。
+ */
+export async function analyzeCurrentDensity(): Promise<void> {
+	const { snapshot } = await ensureAnalyzed();
+	if (!snapshot) return;
+
+	// 找电源网络
+	const powerNets = new Set<string>();
+	for (const p of snapshot.pads) {
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) powerNets.add(p.net);
+	}
+	if (powerNets.size === 0) {
+		eda.sys_Dialog.showInformationMessage('没有找到电源网络', '无法分析');
+		return;
+	}
+
+	const netList = [...powerNets].sort();
+
+	eda.sys_Dialog.showSelectDialog(
+		netList,
+		'选择要分析电流密度的网络',
+		undefined,
+		'电流密度分析',
+		undefined,
+		false,
+		async (net: string) => {
+			eda.sys_Dialog.showInputDialog(
+				`请输入 ${net} 网络的总电流（单位 A）`,
+				undefined,
+				'电流密度分析',
+				'number',
+				0.5,
+				{ min: 0.001, max: 20, step: 0.01 },
+				async (input: any) => {
+					const currentA = Number(input);
+					if (!Number.isFinite(currentA) || currentA <= 0) {
+						eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
+						return;
+					}
+
+					try {
+						progress(10, '提取铜几何...');
+						const warnings: string[] = [];
+
+						// 选层：优先有铺铜实铜的层
+						const netPours = snapshot.pours.filter((p) => p.net === net && p.hasFill);
+						let targetLayer = 1;
+						if (netPours.length > 0) {
+							targetLayer = netPours[0].layerId;
+						} else {
+							const layerW = new Map<number, number>();
+							for (const t of snapshot.traces) {
+								if (t.net !== net) continue;
+								layerW.set(t.layerId, (layerW.get(t.layerId) ?? 0) + t.widthMil);
+							}
+							let best = 0;
+							for (const [l, w] of layerW) {
+								if (w > best) {
+									best = w;
+									targetLayer = l;
+								}
+							}
+						}
+
+						const polys = extractCopperPolygons(snapshot, net, targetLayer, warnings);
+						if (polys.length === 0) {
+							hideProgress();
+							eda.sys_Dialog.showInformationMessage(
+								`网络 ${net} 在层 ${targetLayer} 上没有铜\n\n${warnings.join('\n')}`,
+								'无法分析',
+							);
+							return;
+						}
+
+						progress(40, '栅格化并计算电流密度...');
+
+						const bounds = polygonsBounds(polys);
+						if (!bounds) {
+							hideProgress();
+							eda.sys_Dialog.showInformationMessage('铜几何包围盒计算失败', '错误');
+							return;
+						}
+
+						const gridMil = 7.87;
+						const margin = gridMil * 2;
+						const layerInfo = snapshot.copperLayers.find((l) => l.id === targetLayer);
+						const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
+						const isInner = targetLayer >= 15;
+
+						const result = computeCurrentDensity(polys, {
+							currentA,
+							thicknessMil,
+							gridMil,
+							bounds: {
+								minX: bounds.minX - margin,
+								minY: bounds.minY - margin,
+								maxX: bounds.maxX + margin,
+								maxY: bounds.maxY + margin,
+							},
+							maxDensityAmm2: 100,
+						});
+
+						hideProgress();
+
+						lastCurrentResult = result;
+
+						// 估算温升（用最窄处的宽度）
+						const dT = estimateTemperatureRise(
+							currentA,
+							Math.max(result.minWidthMil, 1),
+							thicknessMil,
+							isInner,
+						);
+
+						// 发布热力图
+						const payload = buildCurrentHeatmapPayload(result, net, currentA);
+						await publishHeatmap(payload);
+
+						// 报告
+						const L: string[] = [];
+						L.push(`网络 ${net} @ ${currentA} A（层 ${targetLayer}）`);
+						L.push('');
+						L.push(`最大电流密度  ${result.maxDensity.toFixed(1)} A/mm²`);
+						L.push(`最窄处宽度    ${result.minWidthMil.toFixed(1)} mil`);
+						L.push(`估算温升      ${dT.toFixed(1)} °C（${isInner ? '内层' : '外层'}）`);
+						L.push(`热点数        ${result.hotspotCount}`);
+						if (result.hotspots.length > 0) {
+							L.push('');
+							L.push('最热的位置：');
+							for (const h of result.hotspots.slice(0, 5)) {
+								L.push(
+									`  (${h.x.toFixed(0)}, ${h.y.toFixed(0)})  ${h.density.toFixed(1)} A/mm²  ` +
+										`宽 ${h.widthMil.toFixed(1)}mil`,
+								);
+							}
+						}
+						if (result.warnings.length > 0) {
+							L.push('');
+							for (const w of result.warnings) L.push(`· ${w}`);
+						}
+						L.push('');
+						L.push('热力图已就绪，可运行「④ 查看热力图」。');
+
+						eda.sys_Dialog.showInformationMessage(L.join('\n'), '电流密度分析');
+					} catch (e) {
+						hideProgress();
+						eda.sys_Dialog.showInformationMessage(`分析失败：${String(e)}`, '错误');
+					}
+				},
+			);
+		},
+	);
+}
+
+/** 缓存最近一次电流密度结果 */
+let lastCurrentResult: CurrentDensityResult | null = null;
 
 /**
  * 把热力图数据发布到 IFrame 能读到的地方

@@ -15,11 +15,18 @@
 
 import type { IRSolveResult } from './ir';
 import type { Grid } from './fvm';
+import type { CurrentDensityResult } from './current';
+import { normalizeDensityField } from './current';
+
+/** 热力图的两种模式 */
+export type HeatmapMode = 'voltage' | 'current';
 
 /** 传给 IFrame 的完整渲染数据 */
 export interface HeatmapPayload {
 	/** 生成时间 */
 	timestamp: number;
+	/** 渲染模式 */
+	mode: HeatmapMode;
 	/** 网络名 */
 	net: string;
 	/** 电流 */
@@ -55,6 +62,18 @@ export interface HeatmapPayload {
 		iterations: number;
 		converged: boolean;
 		solveMs: number;
+	};
+
+	/** 电流密度模式专用：热点信息 */
+	currentInfo?: {
+		/** 最大电流密度 A/mm² */
+		maxDensity: number;
+		/** 最小宽度 mil */
+		minWidthMil: number;
+		/** 热点数 */
+		hotspotCount: number;
+		/** 热点位置列表 */
+		hotspots: Array<{ x: number; y: number; density: number; widthMil: number }>;
 	};
 
 	/** 提示 */
@@ -117,6 +136,7 @@ export function buildHeatmapPayload(
 	const gx = grid.gridMil;
 	return {
 		timestamp: Date.now(),
+		mode: 'voltage',
 		net: result.net,
 		currentA: result.currentA,
 		maxDropV: result.maxDropV,
@@ -137,6 +157,49 @@ export function buildHeatmapPayload(
 			iterations: result.solverInfo.iterations,
 			converged: result.solverInfo.converged,
 			solveMs: result.solverInfo.solveMs,
+		},
+		warnings: result.warnings,
+	};
+}
+
+/**
+ * 把电流密度结果转成热力图数据
+ *
+ * 与电压热力图的差异：
+ *   - 用对数刻度归一化（密度分布是长尾的，线性刻度会让 99% 区域看起来是 0）
+ *   - 附带热点信息（窄颈位置）
+ */
+export function buildCurrentHeatmapPayload(
+	result: CurrentDensityResult,
+	net: string,
+	currentA: number,
+): HeatmapPayload {
+	const norm = normalizeDensityField(result);
+
+	return {
+		timestamp: Date.now(),
+		mode: 'current',
+		net,
+		currentA,
+		maxDropV: 0,
+		dropPercent: 0,
+		resistanceOhm: 0,
+		sources: [],
+		sinks: [],
+		nx: result.nx,
+		ny: result.ny,
+		bounds: result.bounds,
+		fieldBase64: uint8ToBase64(norm),
+		solverInfo: {
+			iterations: 0,
+			converged: true,
+			solveMs: 0,
+		},
+		currentInfo: {
+			maxDensity: result.maxDensity,
+			minWidthMil: result.minWidthMil,
+			hotspotCount: result.hotspotCount,
+			hotspots: result.hotspots,
 		},
 		warnings: result.warnings,
 	};
