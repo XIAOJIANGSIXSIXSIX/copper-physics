@@ -1,7 +1,7 @@
 {
 	"name": "copper-physics",
 	"type": "module",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Copper Physics — 在编辑器内分析 PCB 铜箔的电学行为",
 	"keywords": [
 		"easyeda",
@@ -19,7 +19,9 @@
 		"debug": "ts-node ./build/dev.ts",
 		"test": "node scripts/run-tests.mjs",
 		"test:build": "node_modules/@esbuild/win32-x64/esbuild.exe src/core/__tests__/solver.test.ts --bundle --platform=node --format=esm --outfile=build/test.mjs",
-		"test:real": "node build/real.mjs"
+		"test:real": "node build/real.mjs",
+		"build:cli": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --outfile=build/cli.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+		"cli": "node build/cli.mjs"
 	},
 	"engines": {
 		"node": ">=20.17.0"
@@ -39,5 +41,8 @@
 		"ts-node": "^10.9.2",
 		"typescript": "^5.7.3",
 		"ws": "^8.18.0"
+	},
+	"bin": {
+		"copper-physics": "build/cli.mjs"
 	}
 }

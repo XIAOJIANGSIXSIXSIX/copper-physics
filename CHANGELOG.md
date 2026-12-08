@@ -7,6 +7,161 @@
 
 ---
 
+## [1.1.0] - 2026-12-09
+
+**CLI + `.eprj3` 支持 —— 物理内核脱离编辑器独立运行。**
+
+这是审计建议里「对题性价比最高」的一项：同时命中赛事宣传语的
+**CLI** 和 **.eprj3** 两个关键词。
+
+而且它有一个真实的工程价值：**让结果变得可验证**。
+评委不用装扩展，`node build/cli.mjs analyze xxx.eprj3` 就能自己复现。
+
+---
+
+### 新增：`.eprj3` 文件夹工程适配器
+
+`src/core/eprj3.ts`（约 800 行）
+
+**格式依据**：官方 `lceda-pro doc format` 的类型定义（199 个类型），
+不是猜的。
+
+**关键格式约定**（都踩过坑）：
+
+| 约定 | 说明 |
+|---|---|
+| 每行一条记录 | `{"type":...}||{载荷}\|`，`\|\|` 是外壳/载荷分界 |
+| 行终止符 | `\|` + **LF**（不是 CRLF）|
+| 文档头 | 每段必须以 `DOCHEAD` 开头 |
+| `META` | PCB 段也必须有（承载 title/schematic/board）|
+| **坐标单位** | PCB 域是 **mil** |
+| **Y 轴** | **PCB 域不翻转**（只有原理图族翻转）|
+
+**关于 Y 轴**，官方 `TYAxisDirection` 说得很明确：
+
+> **只有原理图族参与翻转**（`SCH` / `SCH_PAGE` / `SIM_SCH` / `SIMULATION` / `SYMBOL`）。
+> `FOOTPRINT` / `DEVICE` / `BLOB` / **`PCB` 段整段原样透传** —— PCB 的 y 语义自 2.0
+> 起就与 3.0 一致，从未取反。
+
+这与扩展里读 `TPCB_PolygonSourceArray` 的处理**不同** —— 那个是 SVG 坐标系要翻转。
+两个路径的差异在代码里都写了注释。
+
+**支持的图元**：
+
+- `LINE` / `ARC` —— 走线（圆弧按 `R = chord/(2sin(θ/2))`、`L = R·θ` 算精确弧长）
+- `PAD` —— 焊盘（含 `defaultPad` 的 RECT/ELLIPSE/OVAL/POLYGON 变体）
+- `VIA` —— 过孔（`viaType` 0/1/2 → through/blind/suture）
+- `POUR` + `POURED` —— 铺铜边框与实铜结果
+- `COMPONENT` + `ATTR` —— 器件与属性（`attrs` 逐键 JSON 字符串自动解析）
+- `BOARD.path` / layer 11 的 `POLY` —— 板框
+
+### 新增：CLI
+
+`src/cli/index.ts`（约 600 行）
+
+```bash
+npm run build:cli
+
+node build/cli.mjs info     my-board.eprj3
+node build/cli.mjs analyze  my-board.eprj3
+node build/cli.mjs ir       my-board.eprj3 --net 3V3 --current 0.5
+node build/cli.mjs ir-multi my-board.eprj3 --net 3V3 --current 0.5
+node build/cli.mjs density  my-board.eprj3 --net 3V3 --current 0.5
+```
+
+**退出码语义**（刻意设计，可直接进 CI）：
+
+| 码 | 含义 |
+|---|---|
+| `0` | 没有 error 级问题 |
+| `1` | 有 error 级问题 |
+| `2` | 运行失败（文件读不到、参数错误）|
+
+```bash
+# 有 error 就失败
+node build/cli.mjs analyze board.eprj3 || exit 1
+
+# 只关心 IR Drop 是否超阈值
+node build/cli.mjs ir board.eprj3 -n 3V3 -i 0.5 -f json \
+  | jq -e '.dropPercent < 5' > /dev/null || exit 1
+```
+
+**三种输出格式**：`text`（人读）/ `json`（机器读）/ `markdown`（贴报告）。
+
+### 验证：实测数值与解析解对照
+
+用一块 2000×100mil 的测试板，**先经官方 `format validate` 认证通过**
+（0 error / 0 warning）才作为测试样本：
+
+| 项目 | 解析解 | CLI 实测 | 偏差 |
+|---|---|---|---|
+| 等效电阻 | 9.909 mΩ | **9.503 mΩ** | 4.09% |
+| 电流密度 | 5.66 A/mm² | **5.50 A/mm²** | 2.77% |
+| 求解收敛 | — | 真实残差 7.22e-11 | ✓ |
+
+**这意味着同一个物理内核在两条完全不同的数据通路（编辑器 API / eprj3 文件）
+上给出一致的结果。**
+
+### 一个意外收获：官方校验器
+
+开发过程中发现官方有个 `format validate` 命令，能校验 eprj3 文件：
+
+```bash
+lceda-pro format validate --file my-board.epcb2
+```
+
+它会精确报出**文件行号 + 字段名 + 修复提示**：
+
+```
+{"severity":"error","code":"DOCHEAD_NOT_FIRST",
+ "message":"文件在第一个 DOCHEAD 之前就出现了数据记录",
+ "hint":"每个文档段必须以 {\"type\":\"DOCHEAD\"}||{docType,uuid,…} 开头。",
+ "fileLine":1}
+```
+
+**这个工具让「手写格式」从玄学变成了可验证的工程。**
+
+所以本项目的测试样本是这样来的：
+1. 按官方类型定义手写记录
+2. `format validate` 验证
+3. 通过后才作为测试 fixture
+
+`docs/CLI使用说明.md` 里记录了这个流程，也记录了所有格式约定 ——
+方便别人（或未来的自己）不用再踩一遍。
+
+### 已知限制
+
+| 限制 | 影响 | 说明 |
+|---|---|---|
+| 盲埋孔层范围 | 按通孔处理，连通性可能偏乐观 | 层范围在 `ruleName` 指向的设计规则里，适配器暂未解析规则表 |
+| 叠层厚度单位 | 可能偏大或偏小 | `LAYER.thickness` 单位官方未明确，用「<1 视为 mm」的启发式并告警 |
+| 只读 | 不改工程 | 刻意设计，避免破坏用户工程文件 |
+
+**这些都写进 `warnings`，不静默假设。**
+
+### 测试统计
+
+从 287 → **352** 个，全部通过。
+
+| 套件 | 数量 | 变化 |
+|---|---|---|
+| snapshot | 39 | — |
+| solver | 23 | — |
+| solver-deep | 15 | — |
+| diagnostics | 51 | — |
+| fvm | 13 | — |
+| geometry | 29 | — |
+| geometry-real | 32 | — |
+| ir | 13 | — |
+| heatmap | 17 | — |
+| current | 25 | — |
+| multi-ir | 20 | — |
+| audit-fixes | 10 | — |
+| **eprj3** | **30** | **新增** |
+| **cli** | **35** | **新增** |
+
+---
+
 ## [1.0.0] - 2026-12-09
 
 修复独立审计指出的最后 5 个建模问题（S5~S9），并完成 UI 可靠性改造。
