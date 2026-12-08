@@ -18,7 +18,8 @@
 		"build": "npm run compile && ts-node ./build/packaged.ts",
 		"debug": "ts-node ./build/dev.ts",
 		"test": "node scripts/run-tests.mjs",
-		"test:build": "node_modules/@esbuild/win32-x64/esbuild.exe src/core/__tests__/solver.test.ts --bundle --platform=node --format=esm --outfile=build/test.mjs"
+		"test:build": "node_modules/@esbuild/win32-x64/esbuild.exe src/core/__tests__/solver.test.ts --bundle --platform=node --format=esm --outfile=build/test.mjs",
+		"test:real": "node build/real.mjs"
 	},
 	"engines": {
 		"node": ">=20.17.0"
