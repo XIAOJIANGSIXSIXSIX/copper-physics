@@ -597,7 +597,9 @@ export async function analyzeMultiLayerIRDrop(): Promise<void> {
 							for (const w of r.warnings) L.push(`  · ${w}`);
 						}
 						L.push('');
-						L.push('注：多层求解考虑过孔耦合，比单层准确；');
+						L.push('注：多层求解把过孔作为层间耦合，能反映真实的多层并联；');
+						L.push('    但它与单层版共用同一套端到端近似（含焊盘接触电阻），');
+						L.push('    绝对值偏差约 2~3%，请按相对趋势解读。');
 						L.push('    盲埋孔因平台不提供层范围会跳过，结果偏保守。');
 
 						eda.sys_Dialog.showInformationMessage(L.join('\n'), '多层 IR Drop 结果');

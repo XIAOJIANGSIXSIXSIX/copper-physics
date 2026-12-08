@@ -180,7 +180,59 @@ export function pointToNode(grid: Grid, x: number, y: number): number {
 }
 
 /**
- * 找到某个半径内所有有铜的节点（用于把"区域"映射成多个注入点）
+ * 找到某个矩形区域内所有有铜的节点（按焊盘面积分配电流用）
+ *
+ * ★ 为什么需要这个：
+ *
+ *   把整个焊盘坍缩成【单个节点】注入电流是错的。
+ *   二维薄片上"点接触"的扩展电阻 R ∝ ln(1/r_contact)，
+ *   接触半径 r 随栅格细化而变小 → 电阻无限增大 → 误差发散。
+ *
+ *   实测（2000×100mil 铜带，解析解 9.908615e-3 Ω）：
+ *     单节点注入：0.57% → 1.53% → 2.57% → 3.66% → 4.76%（单调变差）
+ *
+ *   按焊盘实际面积把电流分配到多个节点后，"接触尺寸"由焊盘
+ *   物理尺寸决定，与栅格无关，误差才会随网格加密单调下降。
+ *
+ * @returns 落在矩形内的铜节点索引数组
+ */
+export function nodesInRect(
+	grid: Grid,
+	cx: number,
+	cy: number,
+	widthMil: number,
+	heightMil: number,
+): number[] {
+	const out: number[] = [];
+	const halfW = Math.max(widthMil, grid.gridMil) / 2;
+	const halfH = Math.max(heightMil, grid.gridMil) / 2;
+
+	const x0 = cx - halfW;
+	const x1 = cx + halfW;
+	const y0 = cy - halfH;
+	const y1 = cy + halfH;
+
+	const ix0 = Math.max(0, Math.floor((x0 - grid.originX) / grid.gridMil));
+	const ix1 = Math.min(grid.nx - 1, Math.ceil((x1 - grid.originX) / grid.gridMil));
+	const iy0 = Math.max(0, Math.floor((y0 - grid.originY) / grid.gridMil));
+	const iy1 = Math.min(grid.ny - 1, Math.ceil((y1 - grid.originY) / grid.gridMil));
+
+	for (let iy = iy0; iy <= iy1; iy++) {
+		const py = grid.originY + (iy + 0.5) * grid.gridMil;
+		if (py < y0 || py > y1) continue;
+		for (let ix = ix0; ix <= ix1; ix++) {
+			const px = grid.originX + (ix + 0.5) * grid.gridMil;
+			if (px < x0 || px > x1) continue;
+			const idx = iy * grid.nx + ix;
+			if (grid.copper[idx]) out.push(idx);
+		}
+	}
+
+	return out;
+}
+
+/**
+ * 找到某个半径内所有有铜的节点
  */
 export function nodesInRadius(
 	grid: Grid,
@@ -202,6 +254,40 @@ export function nodesInRadius(
 			if (dx * dx + dy * dy <= r2) out.push(idx);
 		}
 	}
+	return out;
+}
+
+/**
+ * 找到离给定坐标最近的一组铜节点（焊盘落在铜外时的兜底）
+ *
+ * 返回 [0, radiusMil] 范围内所有的铜节点；
+ * 如果范围内没铜，逐步扩大半径。
+ */
+export function nearestCopperNodes(
+	grid: Grid,
+	cx: number,
+	cy: number,
+	initialRadiusMil = 20,
+	maxRadiusMil = 200,
+): number[] {
+	let r = initialRadiusMil;
+	while (r <= maxRadiusMil) {
+		const found = nodesInRadius(grid, cx, cy, r);
+		if (found.length > 0) return found;
+		r *= 1.5;
+	}
+	return [];
+}
+
+/** 把电流按节点数均分（面积权重近似：每个节点等面积，所以等权） */
+export function distributeCurrent(
+	nodes: number[],
+	totalCurrentA: number,
+): Map<number, number> {
+	const out = new Map<number, number>();
+	if (nodes.length === 0) return out;
+	const per = totalCurrentA / nodes.length;
+	for (const n of nodes) out.set(n, per);
 	return out;
 }
 

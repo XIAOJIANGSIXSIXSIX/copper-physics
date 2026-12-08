@@ -92,22 +92,34 @@ export function extractCapacitanceNF(comp: ComponentInfo): number | null {
 
 /** 解析电容值字符串为 nF */
 export function parseCapValue(s: string): number | null {
-	const str = s.trim().toUpperCase();
+	// ⚠️ 大坑：不能先 toUpperCase 再匹配。
+	//
+	//   'µ'.toUpperCase() === 'Μ'  （U+00B5 MICRO SIGN → U+039C GREEK CAPITAL MU）
+	//   'μ'.toUpperCase() === 'Μ'  （U+03BC GREEK SMALL MU → U+039C）
+	//
+	// 所以 '4.7µF'.toUpperCase() 得到 '4.7ΜF'，
+	// 正则里写 µF 永远匹配不到。
+	//
+	// 正确做法：在原字符串上匹配（先统一两种 micro 符号），匹配到之后再归一化单位。
+	const raw = s.trim();
 
-	// 形如 100nF / 0.1uF / 10uF / 4.7µF / 1nF
-	let m = str.match(/([\d.]+)\s*(PF|NF|UF|µF|MF)/);
+	// 把两种 micro 符号统一成 'u'，这样就能用简单的正则
+	const normalized = raw.replace(/[\u00B5\u03BC]/g, 'u').toUpperCase();
+
+	// 形如 100nF / 0.1uF / 10uF / 4.7uF / 1nF
+	let m = normalized.match(/([\d.]+)\s*(PF|NF|UF|MF)/);
 	if (m) {
 		const v = Number.parseFloat(m[1]);
 		const unit = m[2];
 		if (!Number.isFinite(v)) return null;
 		if (unit === 'PF') return v / 1000;
 		if (unit === 'NF') return v;
-		if (unit === 'UF' || unit === 'µF') return v * 1000;
+		if (unit === 'UF') return v * 1000;
 		if (unit === 'MF') return v * 1e6;
 	}
 
 	// 贴片陶瓷电容的三位编码：104 = 10×10^4 pF = 100nF
-	m = str.match(/^(\d{2})(\d)$/);
+	m = normalized.match(/^(\d{2})(\d)$/);
 	if (m) {
 		const base = Number.parseInt(m[1], 10);
 		const mult = Number.parseInt(m[2], 10);

@@ -47,7 +47,7 @@
 
 import type { BoardSnapshot, ViaInfo } from './types';
 import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from './types';
-import { rasterize, assembleEdges, type Grid, type GridOptions } from './fvm';
+import { rasterize, assembleEdges, nodesInRect, nearestCopperNodes, type Grid, type GridOptions } from './fvm';
 import type { SimplePolygon } from './geometry';
 import { extractCopperPolygons } from './copper-extract';
 import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
@@ -417,42 +417,51 @@ export async function solveMultiLayerIRDrop(
 	const sources = options.sourcePads ?? [padKey(srcPad)];
 	const sinks = options.sinkPads ?? [padKey(sinkPad)];
 
-	// 把焊盘坐标映射到全局节点
-	const findGlobalNode = (x: number, y: number): number => {
+	// 把焊盘坐标映射到全局节点组
+	//
+	// ★ 必须按焊盘【面积】分配，不能用单节点。
+	//   单节点注入会引入物理奇点（点接触扩展电阻 ∝ ln(1/r)），
+	//   误差随栅格加密而发散 —— 这个 bug 在单层版 ir.ts 里已经踩过并修复。
+	const findGlobalNodes = (
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+	): number[] => {
+		const result: number[] = [];
+
 		for (const layerId of activeLayers) {
 			const grid = grids.get(layerId)!;
-			const ix = Math.floor((x - grid.originX) / grid.gridMil);
-			const iy = Math.floor((y - grid.originY) / grid.gridMil);
-			if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) continue;
-			const local = iy * grid.nx + ix;
-			if (grid.copper[local]) return globalIdx(layerId, local);
-		}
-		// 螺旋搜索最近的有铜节点
-		for (const layerId of activeLayers) {
-			const grid = grids.get(layerId)!;
-			for (let r = 1; r <= 30; r++) {
-				for (let dy = -r; dy <= r; dy++) {
-					for (let dx = -r; dx <= r; dx++) {
-						if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
-						const ix = Math.floor((x + dx * gridMil - grid.originX) / grid.gridMil);
-						const iy = Math.floor((y + dy * gridMil - grid.originY) / grid.gridMil);
-						if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) continue;
-						const local = iy * grid.nx + ix;
-						if (grid.copper[local]) return globalIdx(layerId, local);
-					}
-				}
+			const inside = nodesInRect(grid, x, y, w, h);
+			for (const local of inside) {
+				result.push(globalIdx(layerId, local));
 			}
 		}
-		return -1;
+
+		if (result.length > 0) return result;
+
+		// 兜底：焊盘落在铜外，找最近的有铜节点
+		for (const layerId of activeLayers) {
+			const grid = grids.get(layerId)!;
+			const near = nearestCopperNodes(grid, x, y, Math.max(gridMil * 2, 20));
+			for (const local of near) {
+				result.push(globalIdx(layerId, local));
+			}
+		}
+		return result;
 	};
 
-	const srcNode = findGlobalNode(srcPad.x, srcPad.y);
-	const sinkNode = findGlobalNode(sinkPad.x, sinkPad.y);
+	const srcNodes = findGlobalNodes(srcPad.x, srcPad.y, srcPad.widthMil, srcPad.heightMil);
+	const sinkNodes = findGlobalNodes(sinkPad.x, sinkPad.y, sinkPad.widthMil, sinkPad.heightMil);
 
-	if (srcNode < 0 || sinkNode < 0) {
+	if (srcNodes.length === 0 || sinkNodes.length === 0) {
 		return fail('源或汇焊盘无法映射到铜节点');
 	}
-	if (srcNode === sinkNode) {
+	if (
+		srcNodes.length === 1 &&
+		sinkNodes.length === 1 &&
+		srcNodes[0] === sinkNodes[0]
+	) {
 		return fail('源和汇映射到了同一个节点（焊盘太近？）');
 	}
 
@@ -462,10 +471,14 @@ export async function solveMultiLayerIRDrop(
 
 	const A = builder.build();
 	const b = new Float64Array(totalNodes);
-	b[srcNode] += currentA;
 
+	// 电流按节点数均分（栅格等面积 → 等权即等面积权重）
+	const perSource = currentA / srcNodes.length;
+	for (const n of srcNodes) b[n] += perSource;
+
+	// 汇点整组接地
 	const fixed = new Map<number, number>();
-	fixed.set(sinkNode, 0);
+	for (const n of sinkNodes) fixed.set(n, 0);
 
 	const { A: Af, b: bf } = applyDirichlet(A, b, fixed);
 
