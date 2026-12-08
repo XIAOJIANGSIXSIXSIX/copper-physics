@@ -25,6 +25,7 @@ import { solveIRDrop } from '../core/ir';
 import { solveMultiLayerIRDrop } from '../core/multi-ir';
 import { computeCurrentDensity, estimateTemperatureRise } from '../core/current';
 import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
+import { computeCurrentBudget, formatCurrentBudget } from '../core/current-budget';
 import type { BoardSnapshot } from '../core/types';
 
 /** 退出码 */
@@ -91,6 +92,7 @@ Copper Physics CLI — PCB 铜箔电学分析（脱离编辑器）
   ir        IR Drop 压降分析（单层）
   ir-multi  IR Drop 压降分析（全层并联）
   density   电流密度与热点分析
+  budget    电流预算（从器件属性自动提取）
   info      只打印板级统计
 
 选项:
@@ -558,6 +560,43 @@ function cmdDensity(board: BoardSnapshot, opts: CliOptions): number {
 	return EXIT_OK;
 }
 
+/** 命令：budget（电流预算） */
+function cmdBudget(board: BoardSnapshot, opts: CliOptions): number {
+	const overrides = new Map<string, number>();
+	if (opts.net && opts.current !== undefined) {
+		overrides.set(opts.net, opts.current * 1000);
+	}
+
+	const budget = computeCurrentBudget(board, { overrides });
+
+	if (opts.format === 'json') {
+		console.log(
+			JSON.stringify(
+				{
+					byNet: Object.fromEntries(
+						[...budget.byNet.entries()].map(([net, ma]) => [net, { mA: ma, A: ma / 1000 }]),
+					),
+					unassignedMA: budget.unassignedMA,
+					sources: budget.sources,
+					warnings: budget.warnings,
+					componentsWithoutCurrent: budget.componentsWithoutCurrent,
+				},
+				null,
+				2,
+			),
+		);
+		return EXIT_OK;
+	}
+
+	console.log('='.repeat(66));
+	console.log(`电流预算 — ${board.projectName} / ${board.documentName}`);
+	console.log('='.repeat(66));
+	console.log('');
+	console.log(formatCurrentBudget(budget));
+
+	return EXIT_OK;
+}
+
 async function main(): Promise<number> {
 	const opts = parseArgs(process.argv);
 
@@ -606,6 +645,8 @@ async function main(): Promise<number> {
 			return await cmdIrMulti(board, opts);
 		case 'density':
 			return cmdDensity(board, opts);
+		case 'budget':
+			return cmdBudget(board, opts);
 		default:
 			console.error(`未知命令：${opts.command}`);
 			console.error('用 --help 看可用命令');

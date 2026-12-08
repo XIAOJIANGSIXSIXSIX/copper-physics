@@ -38,6 +38,7 @@ const suites = [
 	{ name: 'current', desc: '电流密度场 + IPC-2152 温升' },
 	{ name: 'multi-ir', desc: '多层求解（过孔作层间耦合）' },
 	{ name: 'audit-fixes', desc: '审计 S5/S6/S9 修复回归' },
+	{ name: 'current-budget', desc: 'L4 电流预算（真实器件属性）' },
 	{ name: 'eprj3', desc: 'eprj3 适配器（官方格式）' },
 	{ name: 'cli', desc: 'CLI 端到端（退出码 + 解析解对照）' },
 ];

@@ -23,6 +23,7 @@ import { solveIRDrop, type IRSolveResult } from './core/ir';
 import { solveMultiLayerIRDrop, type MultiLayerResult } from './core/multi-ir';
 import { buildHeatmapPayload, buildCurrentHeatmapPayload, type HeatmapPayload } from './core/heatmap';
 import { computeCurrentDensity, estimateTemperatureRise, type CurrentDensityResult } from './core/current';
+import { computeCurrentBudget, formatCurrentBudget } from './core/current-budget';
 import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
 import type { BoardSnapshot } from './core/types';
 
@@ -378,7 +379,55 @@ export async function minimalScan(): Promise<void> {
 	}
 }
 
-/** 只看严重问题 */
+/**
+ * 电流预算 —— 从器件属性自动提取电流
+ *
+ * 为什么这个功能重要：IR Drop 一直需要用户手工输入电流，
+ * 这是最大的实用障碍。而实测发现立创商城的器件属性里**直接带电流数据**：
+ *
+ *   ESP32-C6 模组   Send Current: 354mA
+ *   LDO             Output Current: 500mA（★ 这是供电能力，不是耗电）
+ *   加速度计        Standby Current: 500nA
+ *   振动马达        Current Rating: 80mA
+ *
+ * 所以可以自动算，不需要 AI 读规格书。
+ */
+export async function showCurrentBudget(): Promise<void> {
+	beginOperation();
+
+	const { snapshot } = await ensureAnalyzed();
+	if (!snapshot) return;
+
+	hideProgress();
+
+	try {
+		const budget = computeCurrentBudget(snapshot);
+		const text = formatCurrentBudget(budget);
+
+		// 如果提取到了数据，提示可以直接用于仿真
+		let extra = '';
+		const nets = [...budget.byNet.entries()].sort((a, b) => b[1] - a[1]);
+		if (nets.length > 0) {
+			const [topNet, topMA] = nets[0];
+			extra =
+				`\n\n最大负载网络：${topNet} = ${(topMA / 1000).toFixed(3)} A\n` +
+				`可以直接用这个值跑 IR Drop（③ 或 ④ 菜单）。`;
+		}
+
+		eda.sys_Dialog.showInformationMessage(
+			`${text}${extra}`,
+			'Copper Physics · 电流预算',
+		);
+	} catch (e) {
+		eda.sys_Dialog.showInformationMessage(
+			`电流预算计算失败：${String(e)}`,
+			'错误',
+		);
+	}
+}
+
+/**
+ * 只取严重问题 */
 export async function showErrorsOnly(): Promise<void> {
 	beginOperation();
 	const { snapshot, report } = await ensureAnalyzed();
