@@ -1,0 +1,565 @@
+/**
+ * 多层 IR Drop 求解 —— 把过孔作为层间耦合
+ *
+ * ## 问题的物理本质
+ *
+ * 六层板的电源不是只走一层。典型路径：
+ *
+ *   LDO 输出（L1 表层焊盘）
+ *     → 过孔穿到 L2（VBAT 平面）
+ *     → 沿平面走一段
+ *     → 再过孔穿到 L1，到负载焊盘
+ *
+ * 所以真实的电阻网络是「多层 2D 平面 + 垂直过孔」的三维问题。
+ *
+ * ## 数学形式
+ *
+ * 把 N 层各自的 2D Laplacian 组装成块三对角矩阵：
+ *
+ *   ┌─────────┬─────────┬         ┐
+ *   │ L1 + D1 │   -C12  │         │
+ *   ├─────────┼─────────┼─────────┤
+ *   │  -C12   │ L2 + D2 │  -C23  │
+ *   ├─────────┼─────────┼─────────┼
+ *   │         │  -C23   │ L3 + D3 │
+ *   └─────────┴─────────┴─────────┘
+ *
+ * 其中：
+ *   Lk  = 第 k 层的层内 Laplacian（栅格邻接电导）
+ *   Cjk = 第 j 层与第 k 层之间的过孔耦合（对角矩阵，每个过孔位置一个电导）
+ *   Dk  = 第 k 层过孔导纳之和（对角元修正）
+ *
+ * 过孔连接第 j 层和第 k 层时：
+ *   对角元：Dk[i] += G_via,  Dj[i] += G_via
+ *   非对角元：C[j][k][i] -= G_via
+ *
+ * ## 为什么不做完整 3D 有限元
+ *
+ * 铜箔的厚度远小于平面尺寸（1.37mil vs 1968mil，比例 1:1400），
+ * 三维网格会让未知数爆炸。而"每层 2D + 过孔耦合"已经是工程标准做法
+ * （商用 PI 工具也是这么做的），精度足够找最差压降点。
+ *
+ * ## 已知限制
+ *
+ * - 盲埋孔的层范围平台拿不到，只能跳过（会偏保守）
+ * - 过孔只连一层与另一层；跨多层的通孔按"相邻层逐对连接"处理
+ */
+
+import type { BoardSnapshot, ViaInfo } from './types';
+import { COPPER_RESISTIVITY, COPPER_TEMP_COEFF } from './types';
+import { rasterize, assembleEdges, type Grid, type GridOptions } from './fvm';
+import type { SimplePolygon } from './geometry';
+import { extractCopperPolygons } from './copper-extract';
+import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
+
+/** 多层求解选项 */
+export interface MultiLayerOptions {
+	/** 网络名 */
+	net: string;
+	/** 参与求解的层（层 ID 列表）。为空则自动选有铜的层 */
+	layers?: number[];
+	/** 栅格边长（mil） */
+	gridMil?: number;
+	/** 总电流（A） */
+	currentA?: number;
+	/** 源焊盘（'U2.5' 形式） */
+	sourcePads?: string[];
+	/** 汇焊盘 */
+	sinkPads?: string[];
+	/** 温度 */
+	tempC?: number;
+	/** 进度回调 */
+	onProgress?: (stage: string, pct: number) => Promise<void> | void;
+}
+
+/** 单层信息 */
+export interface LayerSolution {
+	layerId: number;
+	layerName: string;
+	grid: Grid;
+	/** 该层的铜节点数 */
+	copperNodes: number;
+	/** 该层最大电压（V） */
+	maxV: number;
+	/** 该层最小电压（V） */
+	minV: number;
+}
+
+/** 多层求解结果 */
+export interface MultiLayerResult {
+	ok: boolean;
+	error?: string;
+
+	net: string;
+	currentA: number;
+	/** 全局等效电阻 */
+	resistanceOhm: number;
+	/** 全局最大压降 */
+	maxDropV: number;
+	dropPercent: number;
+
+	sources: string[];
+	sinks: string[];
+
+	/** 各层的解 */
+	layers: LayerSolution[];
+
+	/** 参与求解的过孔数 */
+	viaCount: number;
+	/** 因层范围未知被跳过的过孔数 */
+	skippedVias: number;
+
+	solverInfo: {
+		/** 总未知数 */
+		totalNodes: number;
+		/** 层数 */
+		layerCount: number;
+		iterations: number;
+		residual: number;
+		converged: boolean;
+		solveMs: number;
+	};
+
+	warnings: string[];
+}
+
+/**
+ * 计算过孔电阻
+ *
+ * 孔壁镀层模型：R = ρ·h / (π(r_o² - r_i²))
+ * 其中 h 是过孔跨越的板厚（不是整个板厚，只有跨过的部分）
+ */
+export function viaResistanceForSpan(
+	via: ViaInfo,
+	spanThicknessMil: number,
+	tempC = 20,
+	platingThicknessMil = 1.0,
+): number {
+	const MIL_TO_M = 2.54e-5;
+	const h = spanThicknessMil * MIL_TO_M;
+	const rOuter = (via.diameterMil / 2) * MIL_TO_M;
+	const plate = platingThicknessMil * MIL_TO_M;
+	const rInner = Math.max(0, rOuter - plate);
+	const area = Math.PI * (rOuter * rOuter - rInner * rInner);
+	if (area <= 0) return Infinity;
+
+	const rho = COPPER_RESISTIVITY * (1 + COPPER_TEMP_COEFF * (tempC - 20));
+	return (rho * h) / area;
+}
+
+/** 层间厚度（从叠层数据算） */
+function layerSpanThickness(
+	snapshot: BoardSnapshot,
+	fromLayerId: number,
+	toLayerId: number,
+): number {
+	// 简化：按两层之间所有铜层+介质的厚度累加
+	const sorted = [...snapshot.copperLayers].sort((a, b) => a.zIndex - b.zIndex);
+	const iFrom = sorted.findIndex((l) => l.id === fromLayerId);
+	const iTo = sorted.findIndex((l) => l.id === toLayerId);
+	if (iFrom < 0 || iTo < 0) return 63; // 兜底 1.6mm
+
+	const lo = Math.min(iFrom, iTo);
+	const hi = Math.max(iFrom, iTo);
+
+	let total = 0;
+	for (let i = lo; i <= hi; i++) {
+		total += sorted[i].thicknessMil;
+		if (i < hi) total += sorted[i].dielectricBelowMil;
+	}
+	return total > 0 ? total : 63;
+}
+
+/**
+ * 多层 IR Drop 求解
+ */
+export async function solveMultiLayerIRDrop(
+	snapshot: BoardSnapshot,
+	options: MultiLayerOptions,
+): Promise<MultiLayerResult> {
+	const warnings: string[] = [];
+	const gridMil = options.gridMil ?? 7.87;
+	const currentA = options.currentA ?? 0.1;
+	const tempC = options.tempC ?? 20;
+
+	const progress = async (stage: string, pct: number) => {
+		if (options.onProgress) await options.onProgress(stage, pct);
+	};
+
+	const fail = (msg: string): MultiLayerResult => ({
+		ok: false,
+		error: msg,
+		net: options.net,
+		currentA,
+		resistanceOhm: NaN,
+		maxDropV: NaN,
+		dropPercent: NaN,
+		sources: [],
+		sinks: [],
+		layers: [],
+		viaCount: 0,
+		skippedVias: 0,
+		solverInfo: {
+			totalNodes: 0,
+			layerCount: 0,
+			iterations: 0,
+			residual: 0,
+			converged: false,
+			solveMs: 0,
+		},
+		warnings,
+	});
+
+	// ---- 1. 确定参与的层 ----
+	await progress('确定参与层', 5);
+
+	let layers = options.layers ?? [];
+	if (layers.length === 0) {
+		// 自动选：该网络有铜的所有层
+		const layerSet = new Set<number>();
+		for (const p of snapshot.pours) {
+			if (p.net === options.net && p.hasFill) layerSet.add(p.layerId);
+		}
+		for (const t of snapshot.traces) {
+			if (t.net === options.net) layerSet.add(t.layerId);
+		}
+		layers = [...layerSet].sort((a, b) => a - b);
+	}
+
+	if (layers.length === 0) {
+		return fail(`网络 ${options.net} 在任何层上都没有铜`);
+	}
+
+	// ---- 2. 逐层提取铜几何并栅格化 ----
+	await progress('提取各层铜几何', 15);
+
+	const grids = new Map<number, Grid>();
+	const layerNames = new Map<number, string>();
+	const boundsMap = new Map<
+		number,
+		{ minX: number; minY: number; maxX: number; maxY: number }
+	>();
+
+	for (const layerId of layers) {
+		const polys = extractCopperPolygons(snapshot, options.net, layerId, warnings);
+		if (polys.length === 0) continue;
+
+		// 计算该层包围盒
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+		for (const p of polys) {
+			for (const [x, y] of p.outer) {
+				if (x < minX) minX = x;
+				if (y < minY) minY = y;
+				if (x > maxX) maxX = x;
+				if (y > maxY) maxY = y;
+			}
+		}
+		if (!Number.isFinite(minX)) continue;
+
+		const margin = gridMil * 2;
+		const bounds = {
+			minX: minX - margin,
+			minY: minY - margin,
+			maxX: maxX + margin,
+			maxY: maxY + margin,
+		};
+
+		const layerInfo = snapshot.copperLayers.find((l) => l.id === layerId);
+		const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
+		layerNames.set(layerId, layerInfo?.name ?? `L${layerId}`);
+
+		const grid = rasterize({ gridMil, thicknessMil, tempC, bounds }, polys);
+		grids.set(layerId, grid);
+		boundsMap.set(layerId, bounds);
+	}
+
+	if (grids.size === 0) {
+		return fail(`网络 ${options.net} 的铜几何提取失败`);
+	}
+
+	const activeLayers = [...grids.keys()];
+	warnings.push(
+		`参与求解的层：${activeLayers.map((l) => `${l}(${layerNames.get(l)})`).join(', ')}`,
+	);
+
+	// ---- 3. 建立全局节点索引 ----
+	//
+	// 每层的节点在全局数组里有自己的偏移量：
+	//   层 0: [0, n0)
+	//   层 1: [n0, n0+n1)
+	//   ...
+	await progress('建立全局索引', 30);
+
+	const layerOffset = new Map<number, number>();
+	let totalNodes = 0;
+	for (const layerId of activeLayers) {
+		layerOffset.set(layerId, totalNodes);
+		totalNodes += grids.get(layerId)!.nx * grids.get(layerId)!.ny;
+	}
+
+	// 全局索引映射
+	const globalIdx = (layerId: number, localIdx: number): number =>
+		layerOffset.get(layerId)! + localIdx;
+
+	// ---- 4. 组装层内边 ----
+	await progress('组装层内电导', 45);
+
+	const builder = new LaplacianBuilder(totalNodes);
+
+	for (const layerId of activeLayers) {
+		const grid = grids.get(layerId)!;
+		const off = layerOffset.get(layerId)!;
+		const edges = assembleEdges(grid);
+
+		for (const [i, j, g] of edges) {
+			builder.addResistor(off + i, off + j, 1 / g);
+		}
+	}
+
+	// ---- 5. 组装层间过孔耦合 ----
+	await progress('组装过孔耦合', 55);
+
+	let viaCount = 0;
+	let skippedVias = 0;
+
+	// 收集该网络的过孔
+	const netVias = snapshot.vias.filter((v) => v.net === options.net);
+
+	for (const via of netVias) {
+		// 盲埋孔层范围未知，跳过
+		if (via.layerRangeUnknown) {
+			skippedVias++;
+			continue;
+		}
+
+		// 找出该过孔位置落在哪些层的铜内
+		const hitLayers: number[] = [];
+		for (const layerId of activeLayers) {
+			const grid = grids.get(layerId)!;
+			const ix = Math.floor((via.x - grid.originX) / grid.gridMil);
+			const iy = Math.floor((via.y - grid.originY) / grid.gridMil);
+			if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) continue;
+			const local = iy * grid.nx + ix;
+			if (grid.copper[local]) hitLayers.push(layerId);
+		}
+
+		if (hitLayers.length < 2) continue; // 只连到一层，不算层间连接
+
+		// 相邻层之间连一条过孔电阻
+		// （跨多层的通孔按逐对连接处理，物理上等价于多个并联的短过孔）
+		for (let k = 0; k < hitLayers.length - 1; k++) {
+			const la = hitLayers[k];
+			const lb = hitLayers[k + 1];
+
+			const ga = grids.get(la)!;
+			const gb = grids.get(lb)!;
+
+			const ixa = Math.floor((via.x - ga.originX) / ga.gridMil);
+			const iya = Math.floor((via.y - ga.originY) / ga.gridMil);
+			const localA = iya * ga.nx + ixa;
+
+			const ixb = Math.floor((via.x - gb.originX) / gb.gridMil);
+			const iyb = Math.floor((via.y - gb.originY) / gb.gridMil);
+			const localB = iyb * gb.nx + ixb;
+
+			const span = layerSpanThickness(snapshot, la, lb);
+			const rVia = viaResistanceForSpan(via, span, tempC);
+
+			if (Number.isFinite(rVia) && rVia > 0) {
+				builder.addResistor(globalIdx(la, localA), globalIdx(lb, localB), rVia);
+				viaCount++;
+			}
+		}
+	}
+
+	if (netVias.length === 0) {
+		warnings.push(`网络 ${options.net} 上没有过孔 —— 各层之间不连通，压降会很大`);
+	}
+	if (skippedVias > 0) {
+		warnings.push(`${skippedVias} 个盲埋孔因层范围未知被跳过（结果偏保守）`);
+	}
+
+	// ---- 6. 源/汇 ----
+	await progress('设置边界条件', 65);
+
+	// 复用 ir.ts 的自动选点逻辑：源离板中心最远，汇离源最远
+	const pads = snapshot.pads.filter((p) => p.net === options.net);
+	if (pads.length < 2) return fail(`网络 ${options.net} 焊盘少于 2 个`);
+
+	const cxc = (snapshot.outline.bbox.minX + snapshot.outline.bbox.maxX) / 2;
+	const cyc = (snapshot.outline.bbox.minY + snapshot.outline.bbox.maxY) / 2;
+
+	const padKey = (p: any) =>
+		p.componentDesignator ? `${p.componentDesignator}.${p.padNumber}` : p.id;
+
+	let srcPad = pads[0];
+	let bestD = 0;
+	for (const p of pads) {
+		const d = Math.hypot(p.x - cxc, p.y - cyc);
+		if (d > bestD) {
+			bestD = d;
+			srcPad = p;
+		}
+	}
+	let sinkPad = pads[0];
+	let bestD2 = 0;
+	for (const p of pads) {
+		const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
+		if (d > bestD2) {
+			bestD2 = d;
+			sinkPad = p;
+		}
+	}
+
+	const sources = options.sourcePads ?? [padKey(srcPad)];
+	const sinks = options.sinkPads ?? [padKey(sinkPad)];
+
+	// 把焊盘坐标映射到全局节点
+	const findGlobalNode = (x: number, y: number): number => {
+		for (const layerId of activeLayers) {
+			const grid = grids.get(layerId)!;
+			const ix = Math.floor((x - grid.originX) / grid.gridMil);
+			const iy = Math.floor((y - grid.originY) / grid.gridMil);
+			if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) continue;
+			const local = iy * grid.nx + ix;
+			if (grid.copper[local]) return globalIdx(layerId, local);
+		}
+		// 螺旋搜索最近的有铜节点
+		for (const layerId of activeLayers) {
+			const grid = grids.get(layerId)!;
+			for (let r = 1; r <= 30; r++) {
+				for (let dy = -r; dy <= r; dy++) {
+					for (let dx = -r; dx <= r; dx++) {
+						if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+						const ix = Math.floor((x + dx * gridMil - grid.originX) / grid.gridMil);
+						const iy = Math.floor((y + dy * gridMil - grid.originY) / grid.gridMil);
+						if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) continue;
+						const local = iy * grid.nx + ix;
+						if (grid.copper[local]) return globalIdx(layerId, local);
+					}
+				}
+			}
+		}
+		return -1;
+	};
+
+	const srcNode = findGlobalNode(srcPad.x, srcPad.y);
+	const sinkNode = findGlobalNode(sinkPad.x, sinkPad.y);
+
+	if (srcNode < 0 || sinkNode < 0) {
+		return fail('源或汇焊盘无法映射到铜节点');
+	}
+	if (srcNode === sinkNode) {
+		return fail('源和汇映射到了同一个节点（焊盘太近？）');
+	}
+
+	// ---- 7. 求解 ----
+	await progress('求解多层电势', 75);
+	const t0 = Date.now();
+
+	const A = builder.build();
+	const b = new Float64Array(totalNodes);
+	b[srcNode] += currentA;
+
+	const fixed = new Map<number, number>();
+	fixed.set(sinkNode, 0);
+
+	const { A: Af, b: bf } = applyDirichlet(A, b, fixed);
+
+	const result = await solvePCG(Af, bf, 30000, 1e-10, async (iter, residual) => {
+		await progress(
+			`求解中（${iter} 次迭代，${grids.size} 层 ${totalNodes} 节点）`,
+			75 + Math.min(20, iter / 200),
+		);
+		await new Promise((r) => setTimeout(r, 0));
+	});
+
+	const solveMs = Date.now() - t0;
+	await progress('整理结果', 96);
+
+	if (!result.converged) {
+		warnings.push(`求解未收敛（残差 ${result.residual.toExponential(2)}）`);
+	}
+
+	// ---- 8. 提取各层结果 ----
+	const layerSolutions: LayerSolution[] = [];
+	let globalMaxV = 0;
+	let globalMinV = Infinity;
+
+	for (const layerId of activeLayers) {
+		const grid = grids.get(layerId)!;
+		const off = layerOffset.get(layerId)!;
+		const nodeCount = grid.nx * grid.ny;
+
+		let maxV = 0;
+		let minV = Infinity;
+		let copperNodes = 0;
+
+		for (let i = 0; i < nodeCount; i++) {
+			if (!grid.copper[i]) continue;
+			copperNodes++;
+			const v = result.x[off + i];
+			if (!Number.isFinite(v)) continue;
+			if (v > maxV) maxV = v;
+			if (v < minV) minV = v;
+		}
+
+		if (copperNodes === 0) continue;
+		if (!Number.isFinite(minV)) minV = 0;
+
+		if (maxV > globalMaxV) globalMaxV = maxV;
+		if (minV < globalMinV) globalMinV = minV;
+
+		layerSolutions.push({
+			layerId,
+			layerName: layerNames.get(layerId) ?? `L${layerId}`,
+			grid,
+			copperNodes,
+			maxV,
+			minV,
+		});
+	}
+
+	const maxDropV = globalMaxV;
+	const nominalV = estimateNominal(options.net);
+	const dropPercent = nominalV > 0 ? (maxDropV / nominalV) * 100 : NaN;
+	const resistanceOhm = currentA > 0 ? maxDropV / currentA : NaN;
+
+	return {
+		ok: true,
+		net: options.net,
+		currentA,
+		resistanceOhm,
+		maxDropV,
+		dropPercent,
+		sources,
+		sinks,
+		layers: layerSolutions,
+		viaCount,
+		skippedVias,
+		solverInfo: {
+			totalNodes,
+			layerCount: grids.size,
+			iterations: result.iterations,
+			residual: result.residual,
+			converged: result.converged,
+			solveMs,
+		},
+		warnings,
+	};
+}
+
+/** 从网络名推断标称电压 */
+function estimateNominal(net: string): number {
+	const n = net.toUpperCase();
+	if (/3V3|3\.3V/.test(n)) return 3.3;
+	if (/5V|VBUS|VIN/.test(n)) return 5.0;
+	if (/1V8|1\.8V/.test(n)) return 1.8;
+	if (/2V8|2\.8V|LCD_VCC/.test(n)) return 2.8;
+	if (/VBAT/.test(n)) return 3.7;
+	if (/VLED/.test(n)) return 9.0;
+	return 0;
+}

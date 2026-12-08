@@ -20,6 +20,7 @@ import {
 	type Severity,
 } from './core/diagnostics';
 import { solveIRDrop, type IRSolveResult } from './core/ir';
+import { solveMultiLayerIRDrop, type MultiLayerResult } from './core/multi-ir';
 import { buildHeatmapPayload, buildCurrentHeatmapPayload, type HeatmapPayload } from './core/heatmap';
 import { computeCurrentDensity, estimateTemperatureRise, type CurrentDensityResult } from './core/current';
 import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
@@ -503,6 +504,112 @@ export async function analyzeCurrentDensity(): Promise<void> {
 
 /** 缓存最近一次电流密度结果 */
 let lastCurrentResult: CurrentDensityResult | null = null;
+
+/** 缓存最近一次多层求解结果 */
+let lastMultiLayerResult: MultiLayerResult | null = null;
+
+/**
+ * 多层 IR Drop 分析（推荐，用于六层板）
+ *
+ * 与单层版的差异：把过孔作为层间耦合，能算出真实的多层并联效果。
+ * 单层版只算一层，会高估压降（因为忽略了其他并联的层）。
+ */
+export async function analyzeMultiLayerIRDrop(): Promise<void> {
+	const { snapshot } = await ensureAnalyzed();
+	if (!snapshot) return;
+
+	const powerNets = new Set<string>();
+	for (const p of snapshot.pads) {
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) powerNets.add(p.net);
+	}
+	if (powerNets.size === 0) {
+		eda.sys_Dialog.showInformationMessage('没有找到电源网络', '无法分析');
+		return;
+	}
+
+	eda.sys_Dialog.showSelectDialog(
+		[...powerNets].sort(),
+		'选择要分析压降的电源网络（多层求解）',
+		undefined,
+		'多层 IR Drop',
+		undefined,
+		false,
+		async (net: string) => {
+			eda.sys_Dialog.showInputDialog(
+				`请输入 ${net} 网络的总电流（单位 A）`,
+				undefined,
+				'多层 IR Drop',
+				'number',
+				0.1,
+				{ min: 0.001, max: 10, step: 0.01 },
+				async (input: any) => {
+					const currentA = Number(input);
+					if (!Number.isFinite(currentA) || currentA <= 0) {
+						eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
+						return;
+					}
+
+					try {
+						progress(5, '准备多层求解...');
+						const r = await solveMultiLayerIRDrop(snapshot, {
+							net,
+							gridMil: 7.87,
+							currentA,
+							onProgress: async (stage, pct) => {
+								progress(pct, stage);
+								await new Promise((res) => setTimeout(res, 0));
+							},
+						});
+						hideProgress();
+						lastMultiLayerResult = r;
+
+						const L: string[] = [];
+						if (!r.ok) {
+							L.push(`分析失败：${r.error}`);
+						} else {
+							L.push(`网络 ${r.net} @ ${r.currentA} A（多层求解）`);
+							L.push('');
+							L.push(`最大压降    ${(r.maxDropV * 1000).toFixed(3)} mV`);
+							L.push(`压降占比    ${r.dropPercent.toFixed(3)}%`);
+							L.push(`等效电阻    ${(r.resistanceOhm * 1000).toFixed(3)} mΩ`);
+							L.push('');
+							L.push(`参与层数    ${r.solverInfo.layerCount}`);
+							L.push(`总节点      ${r.solverInfo.totalNodes}`);
+							L.push(`过孔连接    ${r.viaCount}`);
+							if (r.skippedVias > 0) {
+								L.push(`跳过过孔    ${r.skippedVias}（盲埋孔层范围未知）`);
+							}
+							L.push(`迭代        ${r.solverInfo.iterations}`);
+							L.push(`求解耗时    ${r.solverInfo.solveMs} ms`);
+							L.push('');
+							L.push('各层电压范围：');
+							for (const ly of r.layers) {
+								L.push(
+									`  L${ly.layerId} ${ly.layerName}: ` +
+										`${(ly.minV * 1000).toFixed(2)} ~ ${(ly.maxV * 1000).toFixed(2)} mV ` +
+										`(${ly.copperNodes} 节点)`,
+								);
+							}
+						}
+						if (r.warnings.length > 0) {
+							L.push('');
+							L.push('提示：');
+							for (const w of r.warnings) L.push(`  · ${w}`);
+						}
+						L.push('');
+						L.push('注：多层求解考虑过孔耦合，比单层准确；');
+						L.push('    盲埋孔因平台不提供层范围会跳过，结果偏保守。');
+
+						eda.sys_Dialog.showInformationMessage(L.join('\n'), '多层 IR Drop 结果');
+					} catch (e) {
+						hideProgress();
+						eda.sys_Dialog.showInformationMessage(`求解失败：${String(e)}`, '错误');
+					}
+				},
+			);
+		},
+	);
+}
 
 /**
  * 把热力图数据发布到 IFrame 能读到的地方

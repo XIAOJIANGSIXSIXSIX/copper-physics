@@ -402,11 +402,32 @@ async function readTraces(warnings: string[]): Promise<TraceSegment[]> {
 }
 
 /** 读取过孔 */
-async function readVias(warnings: string[]): Promise<ViaInfo[]> {
+async function readVias(warnings: string[], copperLayerIds: number[]): Promise<ViaInfo[]> {
 	const out: ViaInfo[] = [];
+	const minLayer = copperLayerIds.length > 0 ? Math.min(...copperLayerIds) : 1;
+	const maxLayer = copperLayerIds.length > 0 ? Math.max(...copperLayerIds) : 2;
+
+	let blindCount = 0;
+	let blindUnknown = 0;
+
 	try {
 		const vias = await eda.pcb_PrimitiveVia.getAll();
 		for (const v of (vias as any[]) ?? []) {
+			// EPCB_PrimitiveViaType: VIA=0(通孔) / BLIND=1(盲埋孔) / SUTURE=2(缝合孔)
+			const typeNum = Number(v.getState_ViaType?.() ?? 0);
+			let kind: 'through' | 'blind' | 'suture' = 'through';
+			if (typeNum === 1) kind = 'blind';
+			else if (typeNum === 2) kind = 'suture';
+
+			const blindName = v.getState_DesignRuleBlindViaName?.() ?? undefined;
+
+			if (kind === 'blind') {
+				blindCount++;
+				// 平台不提供盲埋孔的起始/终止层，
+				// 只能标记为「层范围未知」，多层求解时跳过并警告
+				blindUnknown++;
+			}
+
 			out.push({
 				id: String(v.getState_PrimitiveId?.() ?? v.primitiveId ?? ''),
 				net: String(v.getState_Net?.() ?? v.net ?? ''),
@@ -414,14 +435,25 @@ async function readVias(warnings: string[]): Promise<ViaInfo[]> {
 				y: Number(v.getState_Y?.() ?? v.y ?? 0),
 				holeDiameterMil: Number(v.getState_HoleDiameter?.() ?? v.holeDiameter ?? 12),
 				diameterMil: Number(v.getState_Diameter?.() ?? v.diameter ?? 24),
-				fromLayerId: 1,
-				toLayerId: 2,
-				isBlindOrBuried: false,
+				kind,
+				// 通孔/缝合孔贯穿全部铜层
+				fromLayerId: minLayer,
+				toLayerId: maxLayer,
+				blindViaRuleName: blindName,
+				layerRangeUnknown: kind === 'blind',
 			});
 		}
 	} catch (e) {
 		warnings.push(`过孔读取失败：${String(e)}`);
 	}
+
+	if (blindCount > 0) {
+		warnings.push(
+			`检测到 ${blindCount} 个盲埋孔，但平台不提供其层范围（只有 designRuleBlindViaName）。` +
+				`多层求解时会跳过这些过孔，连通性判断可能偏保守。`,
+		);
+	}
+
 	return out;
 }
 
@@ -655,7 +687,9 @@ export async function captureBoard(
 	const traces = await readTraces(warnings);
 
 	onProgress?.('读取过孔', 45);
-	const vias = await readVias(warnings);
+	// 过孔需要知道铜层的 ID 范围（通孔贯穿全部铜层）
+	const copperLayerIds = copperLayers.map((l) => l.id);
+	const vias = await readVias(warnings, copperLayerIds);
 
 	onProgress?.('读取焊盘', 60);
 	const pads = await readPads(warnings);

@@ -2,8 +2,8 @@
 	"name": "copper-physics",
 	"uuid": "307e909d153b4e3c9897fb9ba34d90ca",
 	"displayName": "Copper Physics · 铜箔电学仿真",
-	"description": "在编辑器内分析 PCB 铜箔的电学行为：IR Drop 压降、电流密度热点、去耦电容距离、铺铜填充状态、网络割裂。发现 DRC 报绿但物理上有问题的设计缺陷。",
-	"version": "0.5.0",
+	"description": "在编辑器内分析 PCB 铜箔的电学行为：多层 IR Drop 压降（过孔作层间耦合）、电流密度热点、IPC-2152 温升、去耦电容距离、铺铜填充状态、网络割裂。发现 DRC 报绿但物理上有问题的设计缺陷。",
+	"version": "0.6.0",
 	"publisher": "SMARTBAND",
 	"engines": {
 		"eda": "^4.1.0"
@@ -50,32 +50,37 @@
 					},
 					{
 						"id": "irDrop",
-						"title": "③ IR Drop 压降分析",
+						"title": "③ IR Drop 压降（单层）",
 						"registerFn": "analyzeIRDrop"
 					},
 					{
+						"id": "multiIR",
+						"title": "④ IR Drop 压降（多层·推荐）",
+						"registerFn": "analyzeMultiLayerIRDrop"
+					},
+					{
 						"id": "currentDensity",
-						"title": "④ 电流密度分析",
+						"title": "⑤ 电流密度分析",
 						"registerFn": "analyzeCurrentDensity"
 					},
 					{
 						"id": "heatmap",
-						"title": "⑤ 查看热力图",
+						"title": "⑥ 查看热力图",
 						"registerFn": "openHeatmap"
 					},
 					{
 						"id": "exportIR",
-						"title": "⑥ 导出 IR Drop 报告",
+						"title": "⑦ 导出 IR Drop 报告",
 						"registerFn": "exportIRReport"
 					},
 					{
 						"id": "jump",
-						"title": "⑦ 定位问题",
+						"title": "⑧ 定位问题",
 						"registerFn": "jumpToFindings"
 					},
 					{
 						"id": "export",
-						"title": "⑧ 导出诊断报告",
+						"title": "⑨ 导出诊断报告",
 						"registerFn": "exportReport"
 					},
 					{

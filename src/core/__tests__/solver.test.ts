@@ -99,9 +99,9 @@ console.log('\n[2] 过孔电阻（孔壁镀层模型）');
 		y: 0,
 		holeDiameterMil: 12, // 忽略，公式用外径与镀层
 		diameterMil: 24, // 0.6mm
+		kind: 'through',
 		fromLayerId: 1,
 		toLayerId: 2,
-		isBlindOrBuried: false,
 	};
 	// 板厚 1.6mm = 1.6/2.54e-5 mil ≈ 62992 mil？不对，是 63 mil
 	const boardThicknessMil = 63; // 1.6mm

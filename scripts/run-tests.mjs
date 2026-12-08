@@ -32,6 +32,7 @@ const suites = [
 	{ name: 'ir', desc: 'IR Drop 端到端流水线' },
 	{ name: 'heatmap', desc: '热力图数据层（base64 / 归一化）' },
 	{ name: 'current', desc: '电流密度场 + IPC-2152 温升' },
+	{ name: 'multi-ir', desc: '多层求解（过孔作层间耦合）' },
 ];
 
 let totalPassed = 0;

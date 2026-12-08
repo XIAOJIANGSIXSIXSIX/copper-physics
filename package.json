@@ -1,7 +1,7 @@
 {
 	"name": "copper-physics",
 	"type": "module",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "Copper Physics — 在编辑器内分析 PCB 铜箔的电学行为",
 	"keywords": [
 		"easyeda",

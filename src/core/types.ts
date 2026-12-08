@@ -43,6 +43,16 @@ export interface TraceSegment {
 	trueLengthMil: number;
 }
 
+/**
+ * 过孔类型
+ *
+ * 平台枚举 EPCB_PrimitiveViaType：
+ *   VIA    = 0  通孔（贯穿所有层）
+ *   BLIND  = 1  盲埋孔（只连接部分层）
+ *   SUTURE = 2  缝合孔（通孔的一种，用于连接铺铜）
+ */
+export type ViaKind = 'through' | 'blind' | 'suture';
+
 /** 过孔 */
 export interface ViaInfo {
 	id: string;
@@ -53,11 +63,22 @@ export interface ViaInfo {
 	holeDiameterMil: number;
 	/** 焊盘外径（mil） */
 	diameterMil: number;
-	/** 起始层 / 结束层（通孔时贯穿全部） */
+	/** 过孔类型 */
+	kind: ViaKind;
+	/**
+	 * 起止层（层 ID）
+	 *
+	 * ⚠️ 平台没有直接给盲埋孔的层范围。
+	 *    通孔/缝合孔固定贯穿全部铜层，这里填实际的首末层 ID。
+	 *    盲埋孔只能从 designRuleBlindViaName 反查规则表，
+	 *    拿不到时按通孔处理并在 warnings 里标注。
+	 */
 	fromLayerId: number;
 	toLayerId: number;
-	/** 是否盲埋孔（盲埋孔的层范围在 API 里拿不到，需从规则表反查） */
-	isBlindOrBuried: boolean;
+	/** 盲埋孔规则名（仅 kind === 'blind' 时有值） */
+	blindViaRuleName?: string;
+	/** 层范围是否未知（盲埋孔且反查失败） */
+	layerRangeUnknown?: boolean;
 }
 
 /** 焊盘 */
