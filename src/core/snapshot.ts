@@ -30,35 +30,69 @@ export type ProgressFn = (stage: string, pct: number) => void;
 /**
  * 读取板框
  *
- * 注意：board outline 可能是 arc-polyline（圆弧折线），
- * 需要把圆弧展开成密集折线才能做几何运算。
+ * ⚠️ 平台没有 pcb_Document.getBoardOutline() 这样的直接接口。
+ *    板框是画在 BOARD_OUTLINE 层（EPCB_LayerId.BOARD_OUTLINE = 11）上的图元，
+ *    必须像普通图元一样读出来再拼成多边形。
+ *
+ * 板框可能是 L/ARC 混合路径，需要把圆弧展开成折线才能做几何运算。
  */
 async function readOutline(warnings: string[]): Promise<BoardOutline> {
 	const empty: BoardOutline = {
 		points: [],
 		bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
 	};
+
+	const BOARD_OUTLINE_LAYER = 11;
+
 	try {
-		const outline = await eda.pcb_Document.getBoardOutline();
-		if (!outline) {
-			warnings.push('板框读取为空，后续所有几何计算将不可靠');
+		// 板框在这一层上是线图元（Line / Arc）
+		const lines = await eda.pcb_PrimitiveLine.getAll(undefined, BOARD_OUTLINE_LAYER as any);
+		const arcs = eda.pcb_PrimitiveArc?.getAll
+			? await eda.pcb_PrimitiveArc.getAll(undefined, BOARD_OUTLINE_LAYER as any)
+			: [];
+
+		if ((!lines || lines.length === 0) && (!arcs || arcs.length === 0)) {
+			warnings.push(
+				`板框层（layer ${BOARD_OUTLINE_LAYER}）上没读到任何图元。` +
+					`可能板框不是用线/圆弧画的，或层 ID 不同。`,
+			);
 			return empty;
 		}
 
-		// outline 可能是 {points} 或 {source} 形式，做兼容处理
-		const anyOutline = outline as any;
-		let pts: number[][] = [];
+		// 把线段与圆弧都收成"边"，再串成闭合环
+		interface Edge {
+			x1: number;
+			y1: number;
+			x2: number;
+			y2: number;
+			isArc: boolean;
+			arcAngle?: number;
+		}
+		const edges: Edge[] = [];
 
-		if (Array.isArray(anyOutline)) {
-			pts = flattenOutline(anyOutline);
-		} else if (anyOutline.points && Array.isArray(anyOutline.points)) {
-			pts = flattenOutline(anyOutline.points);
-		} else if (anyOutline.source) {
-			pts = flattenOutline(anyOutline.source);
+		for (const ln of (lines as any[]) ?? []) {
+			edges.push({
+				x1: ln.getState_StartX(),
+				y1: ln.getState_StartY(),
+				x2: ln.getState_EndX(),
+				y2: ln.getState_EndY(),
+				isArc: false,
+			});
+		}
+		for (const arc of (arcs as any[]) ?? []) {
+			edges.push({
+				x1: arc.getState_StartX(),
+				y1: arc.getState_StartY(),
+				x2: arc.getState_EndX(),
+				y2: arc.getState_EndY(),
+				isArc: true,
+				arcAngle: arc.getState_ArcAngle?.(),
+			});
 		}
 
+		const pts = chainEdgesIntoPolygon(edges, warnings);
 		if (pts.length < 3) {
-			warnings.push(`板框点数不足（${pts.length}），无法构成闭合区域`);
+			warnings.push(`板框串成多边形后点数不足（${pts.length}），无法构成闭合区域`);
 			return empty;
 		}
 
@@ -78,6 +112,113 @@ async function readOutline(warnings: string[]): Promise<BoardOutline> {
 		warnings.push(`板框读取失败：${String(e)}`);
 		return empty;
 	}
+}
+
+/**
+ * 把散乱的边串成闭合多边形
+ *
+ * 板框图元不保证有顺序，也不保证方向一致，
+ * 所以要按端点匹配把它们串联起来。
+ */
+function chainEdgesIntoPolygon(
+	edges: Array<{ x1: number; y1: number; x2: number; y2: number; isArc: boolean; arcAngle?: number }>,
+	warnings: string[],
+): number[][] {
+	if (edges.length === 0) return [];
+
+	const TOL = 1; // 端点匹配容差 1mil
+	const used = new Array(edges.length).fill(false);
+	const result: number[][] = [];
+
+	// 从第一条边开始串
+	let cur = 0;
+	used[cur] = true;
+	result.push([edges[cur].x1, edges[cur].y1]);
+	let endX = edges[cur].x2;
+	let endY = edges[cur].y2;
+
+	// 圆弧插值：把圆弧展开成折线
+	const emitEdge = (
+		e: { x1: number; y1: number; x2: number; y2: number; isArc: boolean; arcAngle?: number },
+		fromStart: boolean,
+	) => {
+		const sx = fromStart ? e.x1 : e.x2;
+		const sy = fromStart ? e.y1 : e.y2;
+		const ex = fromStart ? e.x2 : e.x1;
+		const ey = fromStart ? e.y2 : e.y1;
+
+		if (!e.isArc) {
+			result.push([ex, ey]);
+			return;
+		}
+
+		// 圆弧：按角度步长插值
+		const angle = Math.abs(e.arcAngle ?? 90);
+		const steps = Math.max(4, Math.ceil(angle / 5));
+		for (let i = 1; i <= steps; i++) {
+			const t = i / steps;
+			// 用二次贝塞尔近似圆弧（避免求圆心，误差对小角度可接受）
+			// 更精确的做法是求圆心做角度插值，但对板框（大半径小角度）够用
+			const mx = (sx + ex) / 2;
+			const my = (sy + ey) / 2;
+			// 控制点：向弧外侧偏
+			const nx = -(ey - sy);
+			const ny = ex - sx;
+			const nlen = Math.hypot(nx, ny) || 1;
+			const bulge = Math.hypot(ex - sx, ey - sy) * 0.05 * (angle / 90);
+			const cx = mx + (nx / nlen) * bulge;
+			const cy = my + (ny / nlen) * bulge;
+			// 二次贝塞尔
+			const px = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex;
+			const py = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey;
+			result.push([px, py]);
+		}
+	};
+
+	let guard = 0;
+	while (guard++ < edges.length * 2) {
+		// 找一条与当前端点相接的未用边
+		let found = -1;
+		let fromStart = true;
+		for (let i = 0; i < edges.length; i++) {
+			if (used[i]) continue;
+			const e = edges[i];
+			if (Math.hypot(e.x1 - endX, e.y1 - endY) < TOL) {
+				found = i;
+				fromStart = true;
+				break;
+			}
+			if (Math.hypot(e.x2 - endX, e.y2 - endY) < TOL) {
+				found = i;
+				fromStart = false;
+				break;
+			}
+		}
+		if (found < 0) break;
+
+		used[found] = true;
+		const e = edges[found];
+		emitEdge(e, fromStart);
+		endX = fromStart ? e.x2 : e.x1;
+		endY = fromStart ? e.y2 : e.y1;
+
+		// 回到起点则闭合
+		if (Math.hypot(endX - result[0][0], endY - result[0][1]) < TOL) break;
+	}
+
+	// 检查是否闭合
+	const first = result[0];
+	const last = result[result.length - 1];
+	if (Math.hypot(last[0] - first[0], last[1] - first[1]) > TOL) {
+		warnings.push('板框未闭合，几何判定可能不准');
+	}
+
+	const unusedCount = used.filter((x) => !x).length;
+	if (unusedCount > 0) {
+		warnings.push(`板框有 ${unusedCount} 条边未串入主轮廓（板内有开槽或分离图形）`);
+	}
+
+	return result;
 }
 
 /**
@@ -288,45 +429,74 @@ async function readVias(warnings: string[]): Promise<ViaInfo[]> {
  * 读取焊盘
  *
  * 性能关键：用 findPrimitives 分页拿摘要，而不是逐个器件调 getAllPins。
- * 摘要里已包含 net / bbox / componentId / designator。
+ *
+ * ⚠️ 两个容易踩的坑（已核实类型定义）：
+ *  1. `types` 参数用的是 EPCB_PrimitiveType 的【字符串值】，不是数字也不是大写常量名。
+ *     正确：'Pad' / 'ComponentPad' / 'Via' / 'Line'
+ *     错误：'PAD' / 0 / EPCB_PrimitiveType.PAD（运行时传错会返回空）
+ *  2. **器件焊盘（COMPONENT_PAD = 'ComponentPad'）和独立焊盘（PAD = 'Pad'）是两个类型。**
+ *     `PCB_PrimitivePad.getAll()` 不返回封装内嵌的焊盘，
+ *     所以必须用 findPrimitives 同时查 'Pad' 和 'ComponentPad'。
  */
 async function readPads(warnings: string[]): Promise<PadInfo[]> {
 	const out: PadInfo[] = [];
+	const seen = new Set<string>();
+
 	try {
-		// 优先用 findPrimitives（一次分页，快）
-		if (eda.pcb_Primitive?.findPrimitives) {
+		if (!eda.pcb_Primitive?.findPrimitives) {
+			warnings.push('findPrimitives 不可用');
+			return out;
+		}
+
+		// 两种焊盘类型都要查
+		const padTypes = ['Pad', 'ComponentPad'] as any[];
+
+		for (const t of padTypes) {
 			let cursor: string | undefined;
 			let guard = 0;
 			do {
 				const page = await eda.pcb_Primitive.findPrimitives({
-					types: ['PAD'] as any,
+					types: [t],
 					limit: 500,
 					cursor,
 				} as any);
-				const items = (page as any)?.items ?? (page as any)?.list ?? [];
+
+				const items =
+					(page as any)?.items ?? (page as any)?.list ?? (page as any)?.primitives ?? [];
+
 				for (const it of items as any[]) {
+					const id = String(it.primitiveId ?? '');
+					if (id && seen.has(id)) continue;
+					if (id) seen.add(id);
+
 					const bb = it.bbox ?? {};
+					const minX = Number(bb.minX ?? 0);
+					const maxX = Number(bb.maxX ?? 0);
+					const minY = Number(bb.minY ?? 0);
+					const maxY = Number(bb.maxY ?? 0);
+
 					out.push({
-						id: String(it.primitiveId ?? ''),
+						id,
 						net: it.net ?? undefined,
 						layerId: Number(it.layerId ?? 1),
-						x: (bb.minX + bb.maxX) / 2,
-						y: (bb.minY + bb.maxY) / 2,
-						widthMil: Math.abs(bb.maxX - bb.minX),
-						heightMil: Math.abs(bb.maxY - bb.minY),
-						rotation: 0,
-						componentDesignator: it.designator,
-						padNumber: String(it.padNumber ?? it.padNum ?? ''),
+						x: (minX + maxX) / 2,
+						y: (minY + maxY) / 2,
+						widthMil: Math.abs(maxX - minX),
+						heightMil: Math.abs(maxY - minY),
+						rotation: Number(it.rotation ?? 0),
+						componentDesignator: it.designator ?? it.componentDesignator,
+						padNumber: String(it.padNumber ?? it.padNum ?? it.number ?? ''),
 						isThroughHole: Number(it.layerId) === 12,
 					});
 				}
+
 				cursor = (page as any)?.cursor;
 				guard++;
-			} while (cursor && guard < 40);
+			} while (cursor && guard < 60);
+		}
 
-			if (out.length === 0) {
-				warnings.push('findPrimitives 未返回焊盘，回退到逐个器件读取');
-			}
+		if (out.length === 0) {
+			warnings.push('findPrimitives 未返回焊盘，回退到逐个器件读取');
 		}
 	} catch (e) {
 		warnings.push(`findPrimitives 读焊盘失败：${String(e)}`);

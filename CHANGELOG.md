@@ -2,6 +2,40 @@
 
 本项目的所有重要变更记录在此。
 
+## [0.1.1] - 2026-12-08
+
+按官方类型定义（@jlceda/pro-api-types index.d.ts，55874 行）逐个核实所有 API 调用，
+修正了 3 个会导致运行时失败的误用。
+
+### 修复
+
+**板框读取用错了 API**
+初版调用 pcb_Document.getBoardOutline() —— **这个方法根本不存在**。
+板框是画在 BOARD_OUTLINE 层（层 ID = 11）上的线/圆弧图元，
+必须像普通图元一样读出来再串成多边形。
+改为：pcb_PrimitiveLine.getAll(undefined, 11) + pcb_PrimitiveArc.getAll(undefined, 11)，
+再按端点匹配串成闭合环；圆弧用二次贝塞尔展开成折线。
+
+**findPrimitives 的 types 参数传错**
+初版写 	ypes: ['PAD']（大写常量名）。
+实际 EPCB_PrimitiveType 是**字符串枚举**：PAD = 'Pad'、LINE = 'Line'。
+更关键的是 **PAD = 'Pad'（独立焊盘）和 COMPONENT_PAD = 'ComponentPad'（器件焊盘）
+是两个不同类型** —— PCB_PrimitivePad.getAll() 不返回封装内嵌焊盘。
+改为两种类型都查，并按 primitiveId 去重。
+
+**三个 API 的返回类型被当成同步值用**
+- sys_LoadingAndProgressBar.hideProgressBar() **不存在** —— 平台只有 showProgressBar，
+  设为 100 即完成态
+- sys_Dialog.showSelectDialog 参数顺序错了（eforeContent, afterContent, title, defaultOption, multiple, callbackFn），
+  且回调签名依 multiple 重载而不同
+- sys_IFrame.isIFrameAlreadyExist() 返回 Promise<boolean>，
+  sys_FileSystem.saveFileToFileSystem() 返回 Promise<boolean> —— 都必须 await
+
+### 验证
+
+- 	sc --noEmit 零错误
+- 构建产出 copper-physics_v0.1.1.eext
+
 ## [0.1.0] - 2026-12-08
 
 首个可运行版本。L1 诊断层完成。

@@ -42,9 +42,13 @@ function progress(pct: number, text: string): void {
 	}
 }
 
+/** 关闭进度提示
+ *
+ * 注意：平台没有 hideProgressBar，把进度设到 100 即为完成态。
+ */
 function hideProgress(): void {
 	try {
-		eda.sys_LoadingAndProgressBar?.hideProgressBar?.();
+		eda.sys_LoadingAndProgressBar?.showProgressBar?.(100, '完成');
 	} catch {
 		/* 忽略 */
 	}
@@ -108,23 +112,33 @@ export async function jumpToFindings(): Promise<void> {
 		return;
 	}
 
-	// 用原生选择框列出问题（IFrame 通信未验证，先用可靠方案）
-	const options = report.findings.map((f, i) => `[${f.severity.toUpperCase()}] ${f.title}`);
+	// 用原生单选对话框列出问题
+	// 签名：showSelectDialog(options, beforeContent, afterContent, title, defaultOption, multiple, callbackFn)
+	const options = report.findings.map(
+		(f, i) => `${i + 1}. [${f.severity.toUpperCase()}] ${f.title}`,
+	);
+
 	try {
-		eda.sys_Dialog.showSelectDialog?.(
+		eda.sys_Dialog.showSelectDialog(
 			options,
 			undefined,
-			(selected: string | string[]) => {
-				const idx = typeof selected === 'string' ? options.indexOf(selected) : options.indexOf(selected[0]);
+			undefined,
+			'选择要定位的问题',
+			undefined,
+			false,
+			(value: string) => {
+				const idx = options.indexOf(value);
 				if (idx < 0) return;
 				const f = report.findings[idx];
 				if (f.position) {
 					eda.pcb_Document.navigateToCoordinates?.(f.position.x, f.position.y);
+				} else {
+					eda.sys_Dialog.showInformationMessage(
+						`这条问题没有具体坐标（涉及对象：${f.targets.join(', ')}）。\n\n可用「扫描当前板」看完整说明。`,
+						'无坐标',
+					);
 				}
 			},
-			'选择要定位的问题',
-			undefined,
-			false,
 		);
 	} catch (e) {
 		eda.sys_Dialog.showInformationMessage(`定位功能不可用：${String(e)}`, '提示');
@@ -146,20 +160,26 @@ export async function exportReport(): Promise<void> {
 			eda.sys_Dialog.showInformationMessage('无法确定文档目录', '导出失败');
 			return;
 		}
+		// saveFileToFileSystem 返回 Promise<boolean>，必须 await
 		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
-		eda.sys_Dialog.showInformationMessage(
-			ok ? `报告已导出到：\n${docPath}` : `导出失败（文件可能已存在同名）`,
-			ok ? '导出成功' : '导出失败',
-		);
+		if (ok) {
+			eda.sys_Dialog.showInformationMessage(`报告已导出到：\n${docPath}`, '导出成功');
+		} else {
+			eda.sys_Dialog.showInformationMessage(
+				`导出失败（可能已存在同名文件，请重试）`,
+				'导出失败',
+			);
+		}
 	} catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
 	}
 }
 
 /** 打开 IFrame 面板 */
-export function openPhysicsPanel(): void {
+export async function openPhysicsPanel(): Promise<void> {
 	try {
-		const exists = eda.sys_IFrame.isIFrameAlreadyExist?.('copperPhysicsPanel');
+		// isIFrameAlreadyExist 返回 Promise<boolean>，必须 await
+		const exists = await eda.sys_IFrame.isIFrameAlreadyExist?.('copperPhysicsPanel');
 		if (exists) {
 			eda.sys_IFrame.showIFrame?.('copperPhysicsPanel');
 			return;

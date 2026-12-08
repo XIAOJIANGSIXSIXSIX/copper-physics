@@ -3,7 +3,7 @@
 	"uuid": "e07d9ad744aa487d9dbccd3dc997beed",
 	"displayName": "Copper Physics · 铜箔电学仿真",
 	"description": "在编辑器内分析 PCB 铜箔的电学行为：去耦电容距离、铺铜填充状态、网络割裂、IR Drop 压降。发现 DRC 报绿但物理上有问题的设计缺陷。",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"publisher": "SMARTBAND",
 	"engines": {
 		"eda": "^4.1.0"
