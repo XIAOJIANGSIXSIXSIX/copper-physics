@@ -184,24 +184,31 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 
 ---
 
-## 验证：431 个测试全通过
+## 验证：499 个测试全通过
 
 | 套件 | 数量 | 内容 |
 |---|---|---|
 | snapshot | 39 | 板级快照读取（按官方 API 契约构造 stub）|
+| snapshot-io | 37 | 快照 JSON 序列化（脱离编辑器）|
+| async-util | 17 | 异步原语（setTimeout 在 EDA 里失效的回归守卫）|
 | solver | 23 | 稀疏求解器 + 物理公式（含过孔公式回归）|
 | solver-deep | 15 | 与稠密高斯消元对比（机器精度一致）|
 | diagnostics | 51 | L1 五条规则（含负例、干净板零误报）|
 | fvm | 13 | 有限体积离散（解析解验证）|
 | geometry | 29 | 几何解析（坐标系 / 圆弧 / 孔洞）|
 | geometry-real | 32 | 真实 EasyEDA 数据回归（防死循环）|
+| polygon-holes | 32 | 铺铜孔洞奇偶嵌套判定 |
+| pour-coords | 14 | 铺铜坐标系（0.1mil ×10 + 不翻 Y）|
 | ir | 13 | IR Drop 端到端流水线 |
 | heatmap | 17 | 热力图数据层（base64 / 归一化）|
 | current | 25 | 电流密度场 + 拐角识别 + IPC-2152 温升 |
 | multi-ir | 20 | 多层求解（过孔作层间耦合）|
 | audit-fixes | 10 | 审计 S5/S6/S9 修复回归 |
-| eprj3 | 30 | eprj3 适配器（官方格式）|
+| current-budget | 34 | L4 电流预算（真实器件属性）|
+| eprj3 | 43 | eprj3 适配器（官方格式 + 盲埋孔层范围）|
 | cli | 35 | CLI 端到端（退出码 + 解析解对照）|
+
+**CI 三项全绿**：类型检查 0 错 / lint 0 错 / 499 测试全过。
 
 ### 核心证据：解析解与收敛性
 
@@ -313,7 +320,7 @@ PCB 图元用**笛卡尔坐标系（Y 向上）**，必须翻转 Y。
 ```bash
 npm install
 npm run build      # 产物: build/dist/copper-physics_v<version>.eext
-npm test           # 跑全部 431 个测试
+npm test           # 跑全部 499 个测试
 ```
 
 ### 目录结构
@@ -325,19 +332,35 @@ src/
     types.ts            数据模型 + 电阻计算
     snapshot.ts         板级快照读取
     geometry.ts         几何解析（source 数组 → 多边形）
+    polygon-holes.ts    铺铜孔洞奇偶嵌套判定
     copper-extract.ts   铜几何提取（IR 与电流密度共用）
     diagnostics.ts      L1 结构诊断规则
     solver.ts           稀疏求解器（CSR + PCG）
     fvm.ts              有限体积离散
-    ir.ts               IR Drop 流水线
+    ir.ts               IR Drop 流水线（单层）
+    multi-ir.ts         多层求解（块三对角）
     current.ts          电流密度 + IPC-2152 温升
+    current-budget.ts   L4 电流预算（从器件属性提取）
     heatmap.ts          热力图数据准备
-    __tests__/          6 个测试套件
+    snapshot-io.ts      快照 JSON 序列化
+    eprj3.ts            .eprj3 文件夹工程适配器
+    async-util.ts       跨环境异步原语（setTimeout 在 EDA 里失效）
+    __tests__/          19 个测试套件
+cli/
+  index.ts              CLI 入口（info/analyze/ir/ir-multi/density/budget）
+  demo.ts               演示数据生成
+  diagnose.ts           环境诊断（异步原语 / 性能）
+  verify-stages.ts      三阶段端到端验证
 iframe/
   index.html            热力图渲染页（完全自包含）
+samples/
+  SMARTBAND-C6-PCB3.json  真实六层板快照（可直接分析）
 docs/
   建模方法.md            铜箔电阻网络的建模说明
   平台能力与性能实测.md    平台能力边界与实测数据
+  铺铜坐标系陷阱.md       0.1mil 单位 + 不翻 Y 的实测依据
+  CLI使用说明.md         CLI 完整说明
+  演示视频脚本.md        2 分 30 秒分镜
 scripts/
   run-tests.mjs         一键测试
 ```
@@ -376,9 +399,12 @@ scripts/
 - [x] **v0.7~0.9** 按独立审计修复建模 bug 与 API 契约问题
 - [x] **v1.0.0** 修复审计 S5~S9（伪收敛 / 断路误报 / 过孔低估 / 拐角 / 节点重叠）
 - [x] **v1.1.0** CLI + `.eprj3` 支持（脱离编辑器运行，可进 CI）
-- [ ] **v1.2** L4 电流预算（从器件属性/规格书提取参数）
-- [ ] **v1.3** 铺铜孔洞扣减（用 `sys_Math` 布尔运算）
-- [ ] **v1.4** 盲埋孔层范围（解析 `ruleName` 指向的设计规则表）
+- [x] **v1.2** L4 电流预算（从器件属性自动提取）
+- [x] **v1.3** 铺铜孔洞扣减（奇偶嵌套判定）+ 盲埋孔层范围（查设计规则表）
+- [x] **v1.4** 快照 JSON 导出（云端工程也能用 CLI）
+- [x] **v1.5** 铺铜坐标系修复（0.1mil ×10 + 不翻 Y）+ 焊盘尺寸 API 修正
+- [x] **v1.6** setTimeout 在 EDA 里失效的致命 bug + 代码质量清理（lint 0 错）
+- [ ] **v1.7** 叠层厚度单位确认
 
 > Roadmap 是规划，不是已实现功能。本文档只描述已经能跑的东西。
 
