@@ -23,6 +23,7 @@ import type {
 	PourInfo,
 	ComponentInfo,
 } from './types';
+import { parsePolygonSource } from './geometry';
 
 /** 读取进度回调 */
 export type ProgressFn = (stage: string, pct: number) => void;
@@ -272,59 +273,90 @@ function flattenOutline(source: any[]): number[][] {
 /**
  * 读取物理叠层
  *
+ * ⚠️ 官方 IPCB_Stackup 是【对象】不是数组：
+ *      interface IPCB_Stackup {
+ *          layers: Array<IPCB_StackupLayer>;
+ *          totalThickness: number;
+ *          unit: string;
+ *      }
+ *    早期版本用 Array.isArray(stackup) 判断，恒为 false，
+ *    导致铜层永远读不到、铜厚全用兜底值。已修复。
+ *
  * 这是"层 ID ≠ 物理层序"问题的官方正解：
- * getStackup() 返回 zIndex，才是真实的物理顺序。
+ * getStackup().layers 的 zIndex 才是真实物理顺序。
  */
 async function readStackup(warnings: string[]): Promise<CopperLayer[]> {
 	const layers: CopperLayer[] = [];
 	try {
 		const stackup = await eda.pcb_Layer.getStackup();
-		if (!stackup || !Array.isArray(stackup)) {
-			warnings.push('叠层数据读取为空，铜厚将使用默认值 1oz');
+
+		// 官方返回 { layers: [...], totalThickness, unit }
+		const rawLayers = (stackup as any)?.layers;
+
+		if (!Array.isArray(rawLayers) || rawLayers.length === 0) {
+			warnings.push(
+				'叠层数据为空或结构不符（期望 { layers: [...] }），铜厚将使用默认值 1.37mil',
+			);
 			return layers;
 		}
 
-		// 先按 zIndex 排序，再计算介质厚度
-		const sorted = [...stackup].sort((a: any, b: any) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+		// 按 zIndex 排序（官方已按 zIndex 排列，但显式排一次更保险）
+		const sorted = [...rawLayers].sort(
+			(a: any, b: any) => (a.zIndex ?? 0) - (b.zIndex ?? 0),
+		);
 
-		let prevZ = 0;
 		let dielectricAccum = 0;
 		for (const l of sorted as any[]) {
 			if (l.kind === 'copper') {
-				// mil 换算：thickness 单位可能是 mm，需要按量级判断
-				const rawT = l.thickness ?? 0;
-				const tMil = rawT < 1 ? rawT * 39.3701 : rawT; // <1 认为是 mm
+				// 单位换算：thickness 单位由 stackup.unit 决定，常见是 mm
+				const rawT = Number(l.thickness ?? 0);
+				const unit = String((stackup as any)?.unit ?? 'mm').toLowerCase();
+				const tMil = unit.includes('mil')
+					? rawT
+					: unit.includes('mm')
+						? rawT * 39.3701
+						: rawT < 1
+							? rawT * 39.3701 // 量级兜底：<1 认为是 mm
+							: rawT;
+
 				layers.push({
-					id: l.layerId,
-					name: l.layerName ?? `L${l.layerId}`,
-					zIndex: l.zIndex ?? prevZ,
-					thicknessMil: tMil > 0 ? tMil : 1.37, // 默认 1oz ≈ 1.37mil
+					id: Number(l.layerId),
+					name: String(l.layerName ?? `L${l.layerId}`),
+					zIndex: Number(l.zIndex ?? 0),
+					thicknessMil: tMil > 0 ? tMil : 1.37,
 					dielectricBelowMil: dielectricAccum,
-					permittivity: 4.4, // 将在下面从介质层补
-					lossTangent: 0.02,
-					material: l.material ?? 'FR4',
+					permittivity: Number(l.permittivity ?? 4.4),
+					lossTangent: Number(l.lossTangent ?? 0.02),
+					material: String(l.material ?? 'FR4'),
 				});
-				prevZ = l.zIndex ?? prevZ;
 				dielectricAccum = 0;
 			} else if (l.kind === 'dielectric') {
-				const rawT = l.thickness ?? 0;
-				const tMil = rawT < 1 ? rawT * 39.3701 : rawT;
+				const rawT = Number(l.thickness ?? 0);
+				const unit = String((stackup as any)?.unit ?? 'mm').toLowerCase();
+				const tMil = unit.includes('mil')
+					? rawT
+					: unit.includes('mm')
+						? rawT * 39.3701
+						: rawT < 1
+							? rawT * 39.3701
+							: rawT;
 				dielectricAccum += tMil;
-				// 把介电常数补给下方最近的铜层
+
+				// 把介电参数补给下方最近的铜层
 				const last = layers[layers.length - 1];
 				if (last) {
-					last.permittivity = l.permittivity ?? 4.4;
-					last.lossTangent = l.lossTangent ?? 0.02;
-					last.material = l.material ?? 'FR4';
+					last.permittivity = Number(l.permittivity ?? last.permittivity);
+					last.lossTangent = Number(l.lossTangent ?? last.lossTangent);
+					last.material = String(l.material ?? last.material);
 				}
 			}
 		}
 
 		if (layers.length === 0) {
-			warnings.push('叠层里没找到铜层记录');
+			warnings.push('叠层里没找到铜层记录（kind 字段可能不是 copper/dielectric）');
 		}
 	} catch (e) {
-		warnings.push(`叠层读取失败：${String(e)}，铜厚使用默认 1oz`);
+		warnings.push(`叠层读取失败：${String(e)}，铜厚使用默认 1.37mil`);
 	}
 	return layers;
 }
@@ -493,28 +525,40 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 					cursor,
 				} as any);
 
-				const items =
-					(page as any)?.items ?? (page as any)?.list ?? (page as any)?.primitives ?? [];
+				const items = (page as any)?.items ?? [];
 
 				for (const it of items as any[]) {
 					const id = String(it.primitiveId ?? '');
 					if (id && seen.has(id)) continue;
 					if (id) seen.add(id);
 
-					const bb = it.bbox ?? {};
-					const minX = Number(bb.minX ?? 0);
-					const maxX = Number(bb.maxX ?? 0);
-					const minY = Number(bb.minY ?? 0);
-					const maxY = Number(bb.maxY ?? 0);
+					// ⚠️ 官方 IPCB_BBox 字段是 left/right/top/bottom，
+					//    不是 minX/maxX/minY/maxY。用错会导致所有焊盘坐标变 (0,0)，
+					//    进而让去耦距离检查完全失效。
+					const bb = it.bbox;
+					const left = Number(bb?.left);
+					const right = Number(bb?.right);
+					const top = Number(bb?.top);
+					const bottom = Number(bb?.bottom);
+
+					if (
+						!Number.isFinite(left) ||
+						!Number.isFinite(right) ||
+						!Number.isFinite(top) ||
+						!Number.isFinite(bottom)
+					) {
+						// 缺 bbox 的焊盘跳过并记录，不要静默当成 (0,0)
+						continue;
+					}
 
 					out.push({
 						id,
 						net: it.net ?? undefined,
 						layerId: Number(it.layerId ?? 1),
-						x: (minX + maxX) / 2,
-						y: (minY + maxY) / 2,
-						widthMil: Math.abs(maxX - minX),
-						heightMil: Math.abs(maxY - minY),
+						x: (left + right) / 2,
+						y: (top + bottom) / 2,
+						widthMil: Math.abs(right - left),
+						heightMil: Math.abs(top - bottom),
 						rotation: Number(it.rotation ?? 0),
 						componentDesignator: it.designator ?? it.componentDesignator,
 						padNumber: String(it.padNumber ?? it.padNum ?? it.number ?? ''),
@@ -522,8 +566,17 @@ async function readPads(warnings: string[]): Promise<PadInfo[]> {
 					});
 				}
 
-				cursor = (page as any)?.cursor;
+				// ⚠️ 官方分页游标字段是 nextCursor，不是 cursor。
+				//    用错会导致只读第一页（limit 500），大板静默截断。
+				const hasMore = Boolean((page as any)?.hasMore);
+				cursor = (page as any)?.nextCursor;
 				guard++;
+
+				if (guard >= 60 && hasMore) {
+					warnings.push(
+						`焊盘分页读取达到上限（60 页 × 500 = 30000），可能仍有未读焊盘`,
+					);
+				}
 			} while (cursor && guard < 60);
 		}
 
@@ -606,26 +659,41 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 /** 从 fill 对象里提取多边形顶点 */
 function extractPolygonPoints(f: any): number[][] {
 	const pts: number[][] = [];
-	const src = f?.source ?? f?.points ?? f?.vertices;
-	if (!Array.isArray(src)) return pts;
 
-	// EasyEDA 的 source 是扁平数组 ["L", x, y, "ARC", angle, x, y, ...]
-	let i = 0;
-	while (i < src.length) {
-		if (src[i] === 'L') {
-			pts.push([src[i + 1], src[i + 2]]);
-			i += 3;
-		} else if (src[i] === 'ARC') {
-			pts.push([src[i + 2], src[i + 3]]);
-			i += 4;
-		} else if (typeof src[i] === 'number' && typeof src[i + 1] === 'number') {
-			pts.push([src[i], src[i + 1]]);
-			i += 2;
-		} else {
-			i++;
+	// ⚠️ 官方 IPCB_PrimitivePouredPourFill 的几何字段是 `path`：
+	//      interface IPCB_PrimitivePouredPourFill {
+	//          path: IPCB_ComplexPolygon;   // ← 不是 source/points/vertices
+	//          lineWidth: number;
+	//          fill: boolean;
+	//          id: string;
+	//      }
+	//    用错字段会导致铺铜几何恒为空 → hasFill 恒 false → L2 仿真失效。
+	const complex = f?.path ?? f?.complexPolygon;
+
+	if (!complex) return pts;
+
+	// IPCB_ComplexPolygon 有 getSourceStrictComplex() 返回各环的 source 数组
+	let rings: any[] = [];
+	try {
+		if (typeof complex.getSourceStrictComplex === 'function') {
+			const strict = complex.getSourceStrictComplex();
+			if (Array.isArray(strict)) rings = strict;
+		} else if (typeof complex.getSource === 'function') {
+			const src = complex.getSource();
+			rings = Array.isArray(src) ? (Array.isArray(src[0]) ? src : [src]) : [];
 		}
+	} catch {
+		return pts;
 	}
-	return pts;
+
+	// 取第一个环（外轮廓）解析成点
+	const first = rings[0];
+	if (!Array.isArray(first)) return pts;
+
+	// 用 geometry.ts 的解析器（支持 L/ARC/CARC/R/CIRCLE）
+	// 注意：铺铜 source 用的是 SVG 坐标系，需要翻 Y
+	const parsed = parsePolygonSource(first as any, true);
+	return parsed;
 }
 
 /** 读取器件 */

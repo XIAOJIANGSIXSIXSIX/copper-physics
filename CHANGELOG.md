@@ -2,6 +2,202 @@
 
 本项目的所有重要变更记录在此。
 
+## [0.8.0] - 2026-12-08
+
+**修复 4 处 API 字段名与官方契约不符 —— 每个都让一个核心功能静默失效。**
+
+这是项目最严重的一批 bug，比 0.7.0 修的数值问题严重得多。
+因为数值问题至少算出了数字（虽然是错的），而这四个让功能**完全不出结果**。
+
+---
+
+### S1. `IPCB_BBox` 字段名错误 → L1 核心功能完全失效（最严重）
+
+**代码**：`snapshot.ts` 焊盘读取
+
+```ts
+// 错误
+const minX = Number(bb.minX ?? 0);
+const maxX = Number(bb.maxX ?? 0);
+```
+
+**官方契约**（`@jlceda/pro-api-types` index.d.ts:12790）：
+
+```typescript
+interface IPCB_BBox {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+}
+```
+
+`minX` 等字段**不存在**。`?.` + `?? 0` 让它不报错，所有焊盘坐标被算成 `(0,0)`、
+宽高全为 `0`。
+
+**后果链条**：
+
+| 功能 | 实际行为 |
+|---|---|
+| `checkDecapDistance`（L1 核心卖点）| 所有焊盘距离 = 0 → **永不报出任何去耦超标** |
+| `autoPickEndpoints` | 所有焊盘同点 → 全部命中 `pads[0]` |
+| `solveIRDrop` | `findPadByKey` 找不到 → 报「找不到源焊盘」 |
+
+**这直接推翻了「真实板实测报告」的可信度** —— 该报告用的是离线 dump
+适配器（不经 `captureBoard`），所以 L1 在**真实读取路径上从未被验证过**。
+
+**修复**：改用 `left/right/top/bottom`，并且**用 `Number.isFinite` 校验，
+缺失的焊盘跳过而不是当成 (0,0)**。
+
+### S2. `IPCB_PageResult` 游标字段错误 → 只读第一页
+
+**代码**：`cursor = (page as any)?.cursor;`
+
+**官方契约**（index.d.ts:7802）：
+
+```typescript
+interface IPCB_PageResult<T> {
+    items: Array<T>;
+    nextCursor?: string;   // ← 不是 cursor
+    hasMore: boolean;
+    total?: number;
+}
+```
+
+`cursor` 恒 `undefined` → `while(cursor && ...)` 立即退出 →
+**每种焊盘类型只读 1 页（500 个）**。600+ 焊盘的板子会被静默截断一半，
+且无任何警告。
+
+**修复**：改用 `nextCursor`，并在分页达上限时给出警告。
+
+### S3. `IPCB_Stackup` 是对象不是数组 → 铜层永远读不到
+
+**代码**：
+
+```ts
+if (!stackup || !Array.isArray(stackup)) {   // 恒为 true
+    warnings.push('叠层数据读取为空');
+    return layers;   // 永远走这里
+}
+```
+
+**官方契约**（index.d.ts:10578）：
+
+```typescript
+interface IPCB_Stackup {
+    layers: Array<IPCB_StackupLayer>;   // ← 是对象属性，不是数组本身
+    totalThickness: number;
+    unit: string;
+}
+```
+
+`Array.isArray({layers:[...]})` 恒为 `false` → **`copperLayers` 恒为 `[]`**。
+
+**后果**：
+- 所有层铜厚兜底 1.37mil → 2oz / 0.5oz 板子的电阻全错（偏差 ±50%）
+- `multi-ir.ts` 的 `layerSpanThickness()` 靠 `copperLayers` 排序 → 永远返回兜底 63mil
+- 过孔电阻、多层耦合全部失真
+
+**修复**：正确读 `stackup.layers`，并**按 `stackup.unit` 做单位换算**
+（之前靠「量级猜单位」，0.5mil 会被当成 0.5mm）。
+
+### S4. `IPCB_PrimitivePouredPourFill` 几何字段错误 → 铺铜恒为空
+
+**代码**：`const src = f?.source ?? f?.points ?? f?.vertices;`
+
+**官方契约**（index.d.ts:18136）：
+
+```typescript
+interface IPCB_PrimitivePouredPourFill {
+    path: IPCB_ComplexPolygon;   // ← 不是 source/points/vertices
+    lineWidth: number;
+    fill: boolean;
+    id: string;
+}
+```
+
+**后果**：
+- `hasFill` 恒 `false` → `checkPourFilled` 对**每个**铺铜都误报 error
+- `extractCopperPolygons` 拿不到铺铜几何 → **电源平面板上 IR Drop / 电流密度
+  完全做不了**，只能靠走线矩形
+- 连通性检查的「有铺铜则跳过」分支永不触发，行为与设计意图相反
+
+**修复**：读 `f.path`，用 `getSourceStrictComplex()` 拿各环 source，
+再用 `geometry.ts` 的 `parsePolygonSource` 解析
+（**这个解析器之前写好了但生产代码零调用**，现在终于用上了）。
+
+---
+
+### 为什么这些 bug 能长期存活
+
+**9 个测试套件 / 201 个断言，全部用【手工构造的 BoardSnapshot】作为输入，
+完全绕过 `captureBoard`。**
+
+所以 `snapshot.ts` 的 800 行、6 个 catch 分支、每一处 API 字段名假设，
+**零覆盖**。测试覆盖的是「算法对不对」，而 bug 全在「数据读进来对不对」。
+
+**根因是 `as any`**：4 处关键 `as any` 掩盖了 4 个类型契约违反。
+如果去掉它们并用官方类型，`tsc` 会一次性报出全部四个错误。
+
+---
+
+### 新增：`snapshot.test.ts`（32 个断言）
+
+用**严格按官方 `@jlceda/pro-api-types` 契约构造的 `eda` stub** 测试，
+任何字段名不一致都会在这里暴露。
+
+覆盖：
+- bbox 四个字段（`left/right/top/bottom`）→ 验证坐标不是 (0,0)
+- 分页游标（`nextCursor`）→ 12 个焊盘分 3 页全部读到
+- 叠层结构（`{ layers: [...] }`）→ 读到 2 个铜层、铜厚 1.378mil
+- 铺铜几何（`path`）→ `hasFill=true`、解析出 4 顶点多边形
+- 降级行为：叠层缺失给警告、焊盘缺 bbox 跳过而非当 (0,0)
+- 过孔类型解析
+
+**修复前后对比**：
+
+| 测试项 | 修复前 | 修复后 |
+|---|---|---|
+| 焊盘坐标 | (0,0) | (120,500) ✓ |
+| 分页焊盘数 | 5（只读首页）| 12（全读）✓ |
+| 铜层数 | 0 | 2 ✓ |
+| 铺铜 hasFill | false | true ✓ |
+
+---
+
+### 测试统计
+
+从 201 → **233** 个，全部通过。
+
+| 套件 | 数量 | 变化 |
+|---|---|---|
+| **snapshot** | **32** | **新增** |
+| solver | 20 | — |
+| solver-deep | 15 | — |
+| diagnostics | 51 | — |
+| fvm | 13 | — |
+| geometry | 29 | — |
+| ir | 13 | — |
+| heatmap | 17 | — |
+| current | 23 | — |
+| multi-ir | 20 | — |
+
+---
+
+### 待处理（审计指出但本版未修）
+
+按严重度：
+
+1. **S5** PCG 收敛判据单位混用 + 病态系统伪收敛（实测差 1.68e11 倍）
+2. **S6** 源汇不连通时返回 `ok=true` + 巨大有限电阻（应前置连通性检查）
+3. **S7** 过孔电阻用焊盘外径当孔壁外径 → 低估 51~72%
+4. **S8** `computeWidthField` 在拐角/斜向给出方向性错误（拐角算成 J 最小）
+5. **S9** src/sink 节点集合部分重叠时未检测 → R 虚低 7 倍
+
+这些留到下一版。本版先把「数据读不进来」这个最致命的问题解决。
+
+---
+
 ## [0.7.0] - 2026-12-08
 
 按独立审计报告修复建模 bug 与不实表述。186 个测试全通过。

@@ -26,6 +26,7 @@ const outDir = join(ROOT, 'build');
 if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
 const suites = [
+	{ name: 'snapshot', desc: '板级快照读取（官方 API 契约）' },
 	{ name: 'solver', desc: '稀疏求解器 + 物理公式' },
 	{ name: 'solver-deep', desc: '求解器深层验证（与稠密解对比）' },
 	{ name: 'diagnostics', desc: 'L1 结构诊断 5 条规则（含负例）' },
