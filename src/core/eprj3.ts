@@ -37,6 +37,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { ringsToPolygons } from './polygon-holes';
 import type {
 	BoardSnapshot,
 	BoardOutline,
@@ -274,7 +275,8 @@ export function readEprj3Project(projectPath: string): BoardSnapshot {
 	const traces = readTraces(get('LINE'), get('ARC'), warnings);
 
 	// ---- 过孔 ----
-	const vias = readVias(get('VIA'), copperLayers, warnings);
+	const blindRules = readBlindViaRules(get('RULE'));
+	const vias = readVias(get('VIA'), copperLayers, warnings, blindRules);
 
 	// ---- 焊盘 ----
 	// eprj3 里焊盘有两类来源：
@@ -596,6 +598,7 @@ function readVias(
 	viaRecords: Eprj3Record[],
 	copperLayers: CopperLayer[],
 	warnings: string[],
+	blindRules?: Map<string, BlindViaRule>,
 ): ViaInfo[] {
 	const out: ViaInfo[] = [];
 
@@ -617,7 +620,23 @@ function readVias(
 		//   这里先记录下来，层范围仍按通孔兜底（规则表解析留待后续）
 		const ruleName = d.ruleName ? String(d.ruleName) : undefined;
 
-		if (kind === 'blind') blindCount++;
+		// ★ 盲埋孔：从规则表查真实层范围
+		let fromLayerId = minLayer;
+		let toLayerId = maxLayer;
+		let layerRangeUnknown = false;
+
+		if (kind === 'blind') {
+			blindCount++;
+			const rule = ruleName ? blindRules?.get(ruleName) : undefined;
+			if (rule) {
+				// 查到了：用真实的起止层
+				fromLayerId = rule.staLayerId;
+				toLayerId = rule.endLayerId;
+			} else {
+				// 查不到：按通孔兜底并标记
+				layerRangeUnknown = true;
+			}
+		}
 
 		out.push({
 			id: r.id,
@@ -627,24 +646,102 @@ function readVias(
 			holeDiameterMil: Number(d.holeDiameter ?? 12),
 			diameterMil: Number(d.viaDiameter ?? 24),
 			kind,
-			fromLayerId: minLayer,
-			toLayerId: maxLayer,
+			fromLayerId,
+			toLayerId,
 			blindViaRuleName: ruleName,
-			layerRangeUnknown: kind === 'blind',
+			layerRangeUnknown,
 		});
 	}
 
 	if (blindCount > 0) {
-		warnings.push(
-			`检测到 ${blindCount} 个盲埋孔。eprj3 里层范围在 ruleName 指向的设计规则中，` +
-				`本适配器暂按通孔处理 —— 连通性判断可能偏乐观。`,
-		);
+		const resolved = out.filter((v) => v.kind === 'blind' && !v.layerRangeUnknown).length;
+		const unresolved = blindCount - resolved;
+
+		if (unresolved === 0) {
+			warnings.push(`${blindCount} 个盲埋孔的层范围已从设计规则表解析成功`);
+		} else {
+			warnings.push(
+				`${blindCount} 个盲埋孔中 ${resolved} 个层范围已解析，` +
+					`${unresolved} 个因规则表缺失按通孔处理 —— 连通性判断可能偏乐观`,
+			);
+		}
 	}
 
 	return out;
 }
 
-/** 读焊盘网络映射（PAD_NET 行） */
+/**
+ * 盲埋孔规则表
+ *
+ * 从设计规则里读出「规则名 → 起始层/结束层」的映射。
+ *
+ * ## 为什么需要这个
+ *
+ * eprj3 的 `VIA` 行只给 `ruleName`（规则名），**不给层范围**。
+ * 层范围在设计规则的 `BLIND` 类型里：
+ *
+ * ```
+ * [ERuleType.BLIND]: {
+ *     blinds: Array<{
+ *         name: string;        // 规则名 —— 对应 VIA.ruleName
+ *         staLayerId: number;  // 起始层
+ *         endLayerId: number;  // 结束层
+ *         viaSizeRule: string;
+ *     }>
+ * }
+ * ```
+ *
+ * 之前版本拿不到层范围只能按通孔处理（连通性偏乐观），
+ * 现在能查表了。
+ */
+interface BlindViaRule {
+	name: string;
+	staLayerId: number;
+	endLayerId: number;
+}
+
+/** 从 RULE 记录里提取盲埋孔规则表 */
+function readBlindViaRules(ruleRecords: Eprj3Record[]): Map<string, BlindViaRule> {
+	const map = new Map<string, BlindViaRule>();
+
+	for (const r of ruleRecords) {
+		// RULE 的 id 是键式 id：["RULE", 规则类型, 规则名]
+		let ruleType = '';
+		let ruleName = '';
+		if (r.id.startsWith('[')) {
+			try {
+				const arr = JSON.parse(r.id);
+				if (Array.isArray(arr) && arr.length >= 3) {
+					ruleType = String(arr[1]);
+					ruleName = String(arr[2]);
+				}
+			} catch {
+				/* ignore */
+			}
+		}
+
+		// 只关心 BLIND 类型
+		if (!ruleType.toUpperCase().includes('BLIND')) continue;
+
+		// ruleContext 里找 blinds 数组
+		const ctx = r.data.ruleContext ?? r.data;
+		const blinds = ctx?.blinds ?? ctx?.['BLIND']?.blinds;
+
+		if (Array.isArray(blinds)) {
+			for (const b of blinds) {
+				if (!b) continue;
+				const name = String(b.name ?? ruleName ?? '');
+				const sta = Number(b.staLayerId);
+				const end = Number(b.endLayerId);
+				if (name && Number.isFinite(sta) && Number.isFinite(end)) {
+					map.set(name, { name, staLayerId: sta, endLayerId: end });
+				}
+			}
+		}
+	}
+
+	return map;
+}
 function readPadNets(padNetRecords: Eprj3Record[]): Map<string, string> {
 	// key: `${componentId}:${padNum}:${padId}` → netName
 	// 也建一份按 padId 的索引
@@ -748,10 +845,42 @@ function readPours(
 		let hasFill = false;
 
 		// 从 POURED 结果里取实铜几何
+		//
+		// ★ 关键改进：铺铜的 path 可能含多个环（外轮廓 + 孔洞 + 独立岛），
+		//   早期只取第一个环，导致孔洞被当实心（电阻偏小）、
+		//   其他岛丢失（铜面积低估）。
+		//
+		//   现在用奇偶嵌套判定把所有环组织成「铜岛 + 孔洞」。
 		const poured = pouredByParent.get(r.id) ?? [];
 		for (const p of poured) {
 			// TPourFill 的字段：path / fill / lineWidth / id
-			const pts = polygonToPoints(p.data.path);
+			const rawPath = p.data.path;
+
+			// 情况 A：path 是环的数组（多环）
+			if (Array.isArray(rawPath) && rawPath.length > 0 && Array.isArray(rawPath[0])) {
+				// 判断是「点数组」还是「环数组」
+				const first = rawPath[0];
+				const isRingList =
+					Array.isArray(first) &&
+					first.length > 0 &&
+					Array.isArray(first[0]) &&
+					typeof first[0][0] === 'number';
+
+				if (isRingList) {
+					// 多环：组织成铜岛
+					const polys = ringsToPolygons(rawPath as number[][][]);
+					for (const poly of polys) {
+						if (poly.outer.length >= 3) {
+							fillPolygons.push(poly.outer);
+							hasFill = true;
+						}
+					}
+					continue;
+				}
+			}
+
+			// 情况 B：单个多边形（点数组或 source 串）
+			const pts = polygonToPoints(rawPath);
 			if (pts.length >= 3) {
 				fillPolygons.push(pts);
 				hasFill = true;

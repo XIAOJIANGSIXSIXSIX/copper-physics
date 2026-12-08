@@ -184,7 +184,7 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 
 ---
 
-## 验证：352 个测试全通过
+## 验证：431 个测试全通过
 
 | 套件 | 数量 | 内容 |
 |---|---|---|
@@ -313,7 +313,7 @@ PCB 图元用**笛卡尔坐标系（Y 向上）**，必须翻转 Y。
 ```bash
 npm install
 npm run build      # 产物: build/dist/copper-physics_v<version>.eext
-npm test           # 跑全部 272 个测试
+npm test           # 跑全部 431 个测试
 ```
 
 ### 目录结构

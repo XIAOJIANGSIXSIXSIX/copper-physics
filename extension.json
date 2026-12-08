@@ -3,7 +3,7 @@
 	"uuid": "307e909d153b4e3c9897fb9ba34d90ca",
 	"displayName": "Copper Physics · 铜箔电学仿真",
 	"description": "在编辑器内分析 PCB 铜箔的电学行为：多层 IR Drop 压降（过孔作层间耦合）、电流密度热点、IPC-2152 温升、去耦电容距离、铺铜填充状态、网络割裂。发现 DRC 报绿但物理上有问题的设计缺陷。",
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"publisher": "SMARTBAND",
 	"engines": {
 		"eda": "^4.1.0"

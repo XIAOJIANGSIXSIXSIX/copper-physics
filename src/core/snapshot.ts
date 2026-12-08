@@ -24,6 +24,7 @@ import type {
 	ComponentInfo,
 } from './types';
 import { parsePolygonSource } from './geometry';
+import { organizeRings } from './polygon-holes';
 
 /** 读取进度回调 */
 export type ProgressFn = (stage: string, pct: number) => void;
@@ -765,11 +766,33 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 				const copperRegion = await p.getCopperRegion?.();
 				if (copperRegion) {
 					const fills = copperRegion.getState_PourFills?.() ?? [];
+
+					// ★ 关键：每个 fill 可能含多个环（外轮廓 + 孔洞 + 独立岛），
+					//   先收集所有环，再用奇偶嵌套判定组织成铜岛。
+					//
+					//   早期只取 rings[0]，导致孔洞被当实心（电阻偏小）、
+					//   其他岛丢失（铜面积低估）。
+					const allRings: number[][][] = [];
 					for (const f of fills as any[]) {
-						const pts = extractPolygonPoints(f);
-						if (pts.length >= 3) {
-							fillPolygons.push(pts);
-							hasFill = true;
+						const rings = extractPolygonRings(f);
+						allRings.push(...rings);
+					}
+
+					if (allRings.length > 0) {
+						const islands = organizeRings(allRings);
+						for (const isl of islands) {
+							if (isl.outer.length >= 3) {
+								fillPolygons.push(isl.outer);
+								hasFill = true;
+							}
+						}
+
+						if (islands.length > 1) {
+							const holeCount = islands.reduce((s, i) => s + i.holes.length, 0);
+							warnings.push(
+								`铺铜 ${pourName || id}：${allRings.length} 个环 → ` +
+									`${islands.length} 个铜岛，${holeCount} 个孔洞`,
+							);
 						}
 					}
 				}
@@ -785,21 +808,32 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 	return out;
 }
 
-/** 从 fill 对象里提取多边形顶点 */
-function extractPolygonPoints(f: any): number[][] {
-	const pts: number[][] = [];
+/**
+ * 从 fill 对象里提取所有多边形环
+ *
+ * ⚠️ 官方 IPCB_PrimitivePouredPourFill 的几何字段是 `path`：
+ *      interface IPCB_PrimitivePouredPourFill {
+ *          path: IPCB_ComplexPolygon;   // ← 不是 source/points/vertices
+ *          lineWidth: number;
+ *          fill: boolean;
+ *          id: string;
+ *      }
+ *    用错字段会导致铺铜几何恒为空 → hasFill 恒 false → L2 仿真失效。
+ *
+ * ★ 返回【所有环】，不是只取第一个。
+ *
+ *   实测 SMARTBAND-C6 的 3V3 铺铜有 48 个环：1 个外轮廓 + 47 个孔洞/小岛。
+ *   只取 rings[0] 会导致：
+ *     - 孔洞被当实心铜 → 电阻偏小
+ *     - 其他铜岛丢失 → 铜面积低估
+ *
+ *   调用方（readPours）用 organizeRings 判断嵌套关系。
+ */
+function extractPolygonRings(f: any): number[][][] {
+	const out: number[][][] = [];
 
-	// ⚠️ 官方 IPCB_PrimitivePouredPourFill 的几何字段是 `path`：
-	//      interface IPCB_PrimitivePouredPourFill {
-	//          path: IPCB_ComplexPolygon;   // ← 不是 source/points/vertices
-	//          lineWidth: number;
-	//          fill: boolean;
-	//          id: string;
-	//      }
-	//    用错字段会导致铺铜几何恒为空 → hasFill 恒 false → L2 仿真失效。
 	const complex = f?.path ?? f?.complexPolygon;
-
-	if (!complex) return pts;
+	if (!complex) return out;
 
 	// IPCB_ComplexPolygon 有 getSourceStrictComplex() 返回各环的 source 数组
 	let rings: any[] = [];
@@ -812,17 +846,18 @@ function extractPolygonPoints(f: any): number[][] {
 			rings = Array.isArray(src) ? (Array.isArray(src[0]) ? src : [src]) : [];
 		}
 	} catch {
-		return pts;
+		return out;
 	}
 
-	// 取第一个环（外轮廓）解析成点
-	const first = rings[0];
-	if (!Array.isArray(first)) return pts;
-
-	// 用 geometry.ts 的解析器（支持 L/ARC/CARC/R/CIRCLE）
+	// 逐个环解析（用 geometry.ts 的解析器，支持 L/ARC/CARC/R/CIRCLE）
 	// 注意：铺铜 source 用的是 SVG 坐标系，需要翻 Y
-	const parsed = parsePolygonSource(first as any, true);
-	return parsed;
+	for (const ring of rings) {
+		if (!Array.isArray(ring) || ring.length === 0) continue;
+		const parsed = parsePolygonSource(ring as any, true);
+		if (parsed.length >= 3) out.push(parsed);
+	}
+
+	return out;
 }
 
 /** 读取器件 */

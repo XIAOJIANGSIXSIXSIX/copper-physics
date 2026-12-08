@@ -221,6 +221,69 @@ console.log('\n[5] 坐标系：PCB 域不翻转 Y');
 	assertClose(board.pads[0].y, 50, 0.01, '★ 焊盘 Y 不翻转');
 }
 
+// ============================================================
+console.log('\n[6] 盲埋孔层范围（从设计规则表解析）');
+{
+	// 造一个带盲埋孔规则的工程
+	//
+	// VIA 行只给 ruleName，层范围在 RULE 行的 ruleContext.blinds 里
+	const blindViaProject = `{"type":"DOCHEAD","ticket":0,"id":"DOCHEAD"}||{"docType":"PCB","uuid":"3333333333333333","version":"3.0"}|
+{"type":"META","ticket":1,"id":"META"}||{"title":"BlindViaTest","schematic":"","board":"","parent":"","source":"","zIndex":-1}|
+{"type":"BOARD","ticket":2,"id":"BOARD"}||{"path":[[0,0],[1000,0],[1000,100],[0,100]]}|
+{"type":"RULE","ticket":3,"id":"[\\"RULE\\",\\"BLIND\\",\\"BlindVia1-3\\"]"}||{"ruleContext":{"blinds":[{"name":"BlindVia1-3","staLayerId":1,"endLayerId":16,"viaSizeRule":""}]}}|
+{"type":"VIA","ticket":4,"id":"bbbb000000000001"}||{"groupId":0,"locked":false,"netName":"3V3","ruleName":"BlindVia1-3","centerX":100,"centerY":50,"holeDiameter":8,"viaDiameter":16,"viaType":1,"topSolderExpansion":0,"bottomSolderExpansion":0}|
+{"type":"VIA","ticket":5,"id":"bbbb000000000002"}||{"groupId":0,"locked":false,"netName":"3V3","ruleName":"UnknownRule","centerX":200,"centerY":50,"holeDiameter":8,"viaDiameter":16,"viaType":1,"topSolderExpansion":0,"bottomSolderExpansion":0}|
+{"type":"VIA","ticket":6,"id":"bbbb000000000003"}||{"groupId":0,"locked":false,"netName":"3V3","ruleName":"","centerX":300,"centerY":50,"holeDiameter":12,"viaDiameter":24,"viaType":0,"topSolderExpansion":0,"bottomSolderExpansion":0}|
+`;
+
+	const dir = path.join(process.cwd(), 'build', 'tmp-eprj3-blind');
+	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+	fs.writeFileSync(path.join(dir, 'PCB1.epcb2'), blindViaProject, 'utf8');
+
+	const board = readEprj3Project(dir);
+
+	console.log(`    读到 ${board.vias.length} 个过孔`);
+	for (const v of board.vias) {
+		console.log(
+			`      ${v.id.slice(-4)} kind=${v.kind} 层=${v.fromLayerId}→${v.toLayerId} ` +
+				`规则=${v.blindViaRuleName || '(无)'} 未知=${v.layerRangeUnknown || false}`,
+		);
+	}
+
+	assertEqual(board.vias.length, 3, '读到 3 个过孔');
+
+	// 第一个：盲埋孔，规则能查到 → 层范围 1→16
+	const v1 = board.vias.find((v) => v.id === 'bbbb000000000001');
+	assertTrue(!!v1, '找到第一个盲埋孔');
+	if (v1) {
+		assertEqual(v1.kind, 'blind', 'viaType=1 → blind');
+		assertEqual(v1.fromLayerId, 1, '★ 起始层从规则表解析 = 1');
+		assertEqual(v1.toLayerId, 16, '★ 结束层从规则表解析 = 16');
+		assertEqual(v1.layerRangeUnknown, false, '★ 层范围已知（不是兜底）');
+	}
+
+	// 第二个：盲埋孔，规则查不到 → 兜底 + 标记未知
+	const v2 = board.vias.find((v) => v.id === 'bbbb000000000002');
+	assertTrue(!!v2, '找到第二个盲埋孔');
+	if (v2) {
+		assertEqual(v2.kind, 'blind', 'viaType=1 → blind');
+		assertEqual(v2.layerRangeUnknown, true, '★ 规则缺失时标记为未知（不猜）');
+	}
+
+	// 第三个：通孔 → 贯穿所有层
+	const v3 = board.vias.find((v) => v.id === 'bbbb000000000003');
+	assertTrue(!!v3, '找到通孔');
+	if (v3) {
+		assertEqual(v3.kind, 'through', 'viaType=0 → through');
+		assertEqual(v3.layerRangeUnknown, false, '通孔层范围确定');
+	}
+
+	// 警告应该说明解析情况
+	const blindWarning = board.warnings.find((w) => w.includes('盲埋孔'));
+	console.log(`    警告：${blindWarning ?? '(无)'}`);
+	assertTrue(!!blindWarning, '给出盲埋孔解析情况警告');
+}
+
 console.log('\n' + '='.repeat(70));
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
