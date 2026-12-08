@@ -20,6 +20,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readEprj3Project } from '../core/eprj3';
+import { deserializeSnapshot, looksLikeSnapshot } from '../core/snapshot-io';
 import { runDiagnostics, isPowerNet, isGroundNet } from '../core/diagnostics';
 import { solveIRDrop } from '../core/ir';
 import { solveMultiLayerIRDrop } from '../core/multi-ir';
@@ -616,11 +617,30 @@ async function main(): Promise<number> {
 		return EXIT_ERROR;
 	}
 
-	// 读板
+	// 读板：支持 .eprj3 / .epcb2 / 快照 .json
 	let board: BoardSnapshot;
 	try {
 		if (!opts.quiet) console.error(`读取 ${opts.projectPath} ...`);
-		board = readEprj3Project(opts.projectPath);
+
+		const ext = path.extname(opts.projectPath).toLowerCase();
+		const isJson = ext === '.json';
+
+		if (isJson) {
+			// 快照 JSON
+			const raw = fs.readFileSync(opts.projectPath, 'utf8');
+			if (!looksLikeSnapshot(raw)) {
+				console.error(
+					`错误：${opts.projectPath} 看起来不是 Copper Physics 快照文件。\n` +
+						`期望 JSON 里有 "_format": "copper-physics-snapshot" 或 board 字段。`,
+				);
+				return EXIT_ERROR;
+			}
+			board = deserializeSnapshot(raw);
+		} else {
+			// eprj3 工程或 .epcb2 文件
+			board = readEprj3Project(opts.projectPath);
+		}
+
 		if (!opts.quiet) {
 			console.error(
 				`  读到 ${board.components.length} 器件 / ${board.pads.length} 焊盘 / ` +

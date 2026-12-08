@@ -24,6 +24,7 @@ import { solveMultiLayerIRDrop, type MultiLayerResult } from './core/multi-ir';
 import { buildHeatmapPayload, buildCurrentHeatmapPayload, type HeatmapPayload } from './core/heatmap';
 import { computeCurrentDensity, estimateTemperatureRise, type CurrentDensityResult } from './core/current';
 import { computeCurrentBudget, formatCurrentBudget } from './core/current-budget';
+import { serializeSnapshot } from './core/snapshot-io';
 import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
 import type { BoardSnapshot } from './core/types';
 
@@ -512,6 +513,85 @@ export async function exportReport(): Promise<void> {
 		} else {
 			eda.sys_Dialog.showInformationMessage(
 				`导出失败（可能已存在同名文件，请重试）`,
+				'导出失败',
+			);
+		}
+	} catch (e) {
+		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
+	}
+}
+
+/**
+ * 导出板级快照为 JSON
+ *
+ * 为什么需要：CLI 只能读 eprj3 文件，但有些工程（尤其是云端工程）
+ * 不方便「另存为本地工程」。导出快照后就能用 CLI 分析：
+ *
+ *   node build/cli.mjs analyze exported-snapshot.json
+ *
+ * 也可以把快照发给别人复现问题。
+ */
+export async function exportSnapshot(): Promise<void> {
+	beginOperation();
+
+	const { snapshot } = await ensureAnalyzed();
+	if (!snapshot) return;
+
+	hideProgress();
+
+	try {
+		// 先问用户要完整还是精简
+		eda.sys_Dialog.showSelectDialog(
+			['完整（含铺铜几何，可跑 IR Drop）', '精简（去掉铺铜几何，只跑诊断）'],
+			'选择导出内容',
+			'精简模式体积更小，但 IR Drop 需要铺铜几何',
+			'导出板级快照',
+			'完整（含铺铜几何，可跑 IR Drop）',
+			false,
+			(choice: string) => {
+				if (!choice || typeof choice !== 'string') return;
+
+				setTimeout(() => {
+					void doExportSnapshot(snapshot, choice.startsWith('精简'));
+				}, 60);
+			},
+		);
+	} catch (e) {
+		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
+	}
+}
+
+/** 实际执行快照导出 */
+async function doExportSnapshot(snapshot: BoardSnapshot, compact: boolean): Promise<void> {
+	try {
+		const json = serializeSnapshot(snapshot, { compact });
+		const sizeKB = Math.round(json.length / 1024);
+
+		const name = `copper-physics-snapshot-${Date.now()}.json`;
+		const file = new File([json], name, { type: 'application/json' });
+
+		const docPath = await eda.sys_FileSystem.getDocumentsPath?.();
+		if (!docPath) {
+			eda.sys_Dialog.showInformationMessage('无法确定文档目录', '导出失败');
+			return;
+		}
+
+		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
+
+		if (ok) {
+			eda.sys_Dialog.showInformationMessage(
+				`快照已导出（${sizeKB}KB）\n\n` +
+					`路径：${docPath}\n` +
+					`文件名：${name}\n\n` +
+					`用 CLI 分析：\n` +
+					`  node build/cli.mjs analyze "${docPath}/${name}"\n` +
+					`  node build/cli.mjs ir "${docPath}/${name}" -n 3V3 -i 0.5\n\n` +
+					`也可以把这个文件发给别人复现问题。`,
+				'导出成功',
+			);
+		} else {
+			eda.sys_Dialog.showInformationMessage(
+				'导出失败（可能已存在同名文件，请重试）',
 				'导出失败',
 			);
 		}
