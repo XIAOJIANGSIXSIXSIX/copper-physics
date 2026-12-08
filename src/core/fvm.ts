@@ -63,35 +63,15 @@ export interface Grid {
 	sigma: number;
 }
 
-/** 判断点是否在多边形内（射线法） */
-export function pointInPolygon(px: number, py: number, poly: number[][]): boolean {
-	if (poly.length < 3) return false;
-	let inside = false;
-	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-		const xi = poly[i][0];
-		const yi = poly[i][1];
-		const xj = poly[j][0];
-		const yj = poly[j][1];
-		// 水平射线与边相交？
-		const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-		if (intersect) inside = !inside;
-	}
-	return inside;
-}
-
-/** 判断点是否在带孔多边形内 */
-export function pointInPolygonWithHoles(
-	px: number,
-	py: number,
-	outer: number[][],
-	holes: number[][][],
-): boolean {
-	if (!pointInPolygon(px, py, outer)) return false;
-	for (const h of holes) {
-		if (pointInPolygon(px, py, h)) return false;
-	}
-	return true;
-}
+/**
+ * 判断点是否在多边形内（射线法）
+ *
+ * ⚠️ 这里刻意从 geometry.ts 重导出，而不是各写一份。
+ *    之前两处各写一份导致调试「孔洞判定」时查了半天才发现在用哪个实现。
+ *    单一实现来源，避免这种混乱。
+ */
+import { pointInPolygonWithHoles } from './geometry';
+export { pointInPolygon, pointInPolygonWithHoles } from './geometry';
 
 /**
  * 把铺铜/走线几何栅格化成铜掩码
@@ -121,7 +101,7 @@ export function rasterize(
 
 			let inside = false;
 			for (const area of areas) {
-				if (pointInPolygonWithHoles(cx, cy, area.outer, area.holes ?? [])) {
+				if (pointInPolygonWithHoles(cx, cy, { outer: area.outer, holes: area.holes ?? [] })) {
 					inside = true;
 					break;
 				}
@@ -232,28 +212,3 @@ export function nodesInRadius(
  *   对均匀矩形条带，理论电阻 R = L/(σ·t·W)，
  *   而我们的数值解应该收敛到它。
  */
-export function buildDirichletProblem(
-	grid: Grid,
-	edges: Array<[number, number, number]>,
-	sourceNodes: number[],
-	sinkNodes: number[],
-	totalCurrentA: number,
-): {
-	nodeCount: number;
-	edges: Array<[number, number, number]>;
-	injection: Map<number, number>;
-	fixed: Map<number, number>;
-} {
-	const nodeCount = grid.nx * grid.ny;
-
-	// 注入电流平均分配到 source 节点
-	const injection = new Map<number, number>();
-	const perSource = totalCurrentA / sourceNodes.length;
-	for (const n of sourceNodes) injection.set(n, perSource);
-
-	// sink 节点接地（Dirichlet 0V）
-	const fixed = new Map<number, number>();
-	for (const n of sinkNodes) fixed.set(n, 0);
-
-	return { nodeCount, edges, injection, fixed };
-}

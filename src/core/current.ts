@@ -270,39 +270,6 @@ export function localWidth(
 	return Math.min(widthX, widthY);
 }
 
-/**
- * 计算局部导电宽度（快速版：到边界距离 × 2）
- *
- * 保留这个实现供对比，但**不推荐用于电流密度计算** —— 它在边缘失效。
- * 适用于"这个点离最近的铜边界多远"这类问题。
- */
-export function localWidthByDistance(
-	px: number,
-	py: number,
-	polys: SimplePolygon[],
-): number {
-	let minDist = Infinity;
-
-	for (const p of polys) {
-		if (!pointInPolygonWithHoles(px, py, p)) continue;
-
-		let d = distanceToPolygonEdge(px, py, p.outer);
-
-		for (const h of p.holes) {
-			const dh = distanceToPolygonEdge(px, py, h);
-			if (dh < d) d = dh;
-		}
-
-		if (d < minDist) minDist = d;
-	}
-
-	if (!Number.isFinite(minDist)) return 0;
-	return minDist * 2;
-}
-
-/**
- * 计算电流密度场
- */
 export function computeCurrentDensity(
 	polys: SimplePolygon[],
 	options: CurrentDensityOptions,
