@@ -21,7 +21,9 @@
 		"test:build": "node_modules/@esbuild/win32-x64/esbuild.exe src/core/__tests__/solver.test.ts --bundle --platform=node --format=esm --outfile=build/test.mjs",
 		"test:real": "node build/real.mjs",
 		"build:cli": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --outfile=build/cli.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
-		"cli": "node build/cli.mjs"
+		"cli": "node build/cli.mjs",
+		"build:demo": "esbuild src/cli/demo.ts --bundle --platform=node --format=esm --outfile=build/demo.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+		"demo": "node build/demo.mjs"
 	},
 	"engines": {
 		"node": ">=20.17.0"
