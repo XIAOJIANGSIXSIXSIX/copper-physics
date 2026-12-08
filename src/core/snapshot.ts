@@ -742,20 +742,6 @@ async function timed<T>(
 	}
 }
 
-/**
- * 给任意 Promise 加超时保护（保留旧名，供内部其它地方用）
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T | null> {
-	return Promise.race([
-		promise,
-		new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-	]).then((r) => {
-		if (r === null) {
-			console.warn(`[Copper Physics] ${label} 超时（${ms}ms），已跳过`);
-		}
-		return r;
-	});
-}
-
 /** 读取铺铜（边框 + 实际填充几何） */
 async function readPours(warnings: string[]): Promise<PourInfo[]> {
 	const out: PourInfo[] = [];

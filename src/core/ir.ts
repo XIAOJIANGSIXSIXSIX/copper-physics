@@ -60,6 +60,7 @@ import {
 import type { SimplePolygon } from './geometry';
 import { extractCopperPolygons, polygonsBounds } from './copper-extract';
 import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
+import { yieldToEventLoop } from './async-util';
 
 /** 求解选项 */
 export interface IRSolveOptions {
@@ -576,7 +577,7 @@ export async function solveIRDrop(
 	const result = await solvePCG(Af, bf, 20000, 1e-10, async (iter, residual) => {
 		// 分片让出，避免界面卡死
 		await progress(`求解中 (${iter} 次迭代, 残差 ${residual.toExponential(1)})`, 60 + Math.min(30, iter / 100));
-		await new Promise((r) => setTimeout(r, 0));
+		await yieldToEventLoop();
 	});
 
 	const solveMs = Date.now() - tSolve0;

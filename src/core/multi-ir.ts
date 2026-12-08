@@ -51,6 +51,7 @@ import { rasterize, assembleEdges, nodesInRect, nearestCopperNodes, type Grid, t
 import type { SimplePolygon } from './geometry';
 import { extractCopperPolygons } from './copper-extract';
 import { LaplacianBuilder, solvePCG, applyDirichlet } from './solver';
+import { yieldToEventLoop } from './async-util';
 
 /** 多层求解选项 */
 export interface MultiLayerOptions {
@@ -479,7 +480,8 @@ export async function solveMultiLayerIRDrop(
 			`求解中（${iter} 次迭代，${grids.size} 层 ${totalNodes} 节点）`,
 			75 + Math.min(20, iter / 200),
 		);
-		await new Promise((r) => setTimeout(r, 0));
+		// ⚠️ 不用 setTimeout —— 它在 EDA invoke 环境里永不触发（实测）
+		await yieldToEventLoop();
 	});
 
 	const solveMs = Date.now() - t0;

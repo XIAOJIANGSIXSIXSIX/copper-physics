@@ -28,6 +28,7 @@ if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 const suites = [
 	{ name: 'snapshot', desc: '板级快照读取（官方 API 契约）' },
 	{ name: 'snapshot-io', desc: '快照 JSON 序列化（脱离编辑器）' },
+	{ name: 'async-util', desc: '异步原语（setTimeout 在 EDA 里失效）' },
 	{ name: 'solver', desc: '稀疏求解器 + 物理公式' },
 	{ name: 'solver-deep', desc: '求解器深层验证（与稠密解对比）' },
 	{ name: 'diagnostics', desc: 'L1 结构诊断 5 条规则（含负例）' },

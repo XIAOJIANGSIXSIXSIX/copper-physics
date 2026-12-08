@@ -7,6 +7,105 @@
 
 ---
 
+## [1.6.0] - 2026-12-09
+
+**修复 setTimeout 在 EDA invoke 环境失效 —— 这是最严重的环境 bug。**
+
+它让核心功能（IR Drop）在编辑器里完全不可用：CLI 1.7 秒，编辑器超过 240 秒超时。
+
+### 问题
+
+用最小复现测了 5 种异步原语：
+
+| 原语 | 结果 |
+|---|---|
+| Promise.resolve() 微任务 | ✓ 可用（0ms）|
+| setTimeout(0) | ✗ **TIMEOUT（永不 resolve）** |
+| setTimeout(1) | ✗ **TIMEOUT（永不 resolve）** |
+| queueMicrotask | ✗ unavailable |
+| MessageChannel | ✗ unavailable |
+
+**setTimeout 在 EasyEDA 的 invoke 环境里永远不会触发回调。**
+
+而 ir.ts / multi-ir.ts / snapshot.ts 里大量用了
+wait new Promise(r => setTimeout(r, 0)) 做「让出主线程」，
+导致每次让出都永久挂起。
+
+### 修复
+
+新增 src/core/async-util.ts：
+
+- yieldToEventLoop() —— 微任务让出，所有环境可用
+- safeDelay(ms) —— 先探测 setTimeout 是否工作，失效则立即返回
+
+改动的 8 处：
+
+| 文件 | 位置 |
+|---|---|
+| ir.ts | PCG 迭代让出 |
+| multi-ir.ts | PCG 迭代让出 |
+| snapshot.ts | 删除未使用的 withTimeout |
+| index.ts | 
+unIRSolve / currentDensity 的 onProgress |
+| index.ts | diagnosticScan 的超时竞速 |
+| index.ts | 3 处对话框延迟 → safeDelay |
+
+### 修复效果
+
+IR Drop 从「超过 240 秒超时」变成 **8.7 秒**。
+
+而且结果与 CLI 完全一致：
+
+| 指标 | CLI | 扩展 |
+|---|---|---|
+| 压降 | 0.425 mV | **0.425 mV** |
+| 电阻 | 1.199 mΩ | **1.199 mΩ** |
+| 铜节点 | 45593 | **45593** |
+| 迭代 | 1343 | **1343** |
+| 真实残差 | 9.77e-11 | **9.77e-11** |
+
+**这是两条完全不同的数据通路给出一致结果的证明。**
+
+### 扩展自身代码路径验证（PCB3 真实板）
+
+`
+【阶段1】captureBoard 187ms，9 次进度回调
+  铜层6 器件38 焊盘196 走线546 过孔76 铺铜6
+  坐标系: 走线 106~1680 / 铺铜 -48~1848  ✓ 同量级
+  焊盘尺寸 22 种，默认值 0 个  ✓
+  铺铜孔洞 66 环 → 66 岛
+
+【阶段2】诊断 7ms，14 条
+  decap-too-far 9 / power-not-poured 3
+  pour-not-filled 1 / layer-pour-conflict 1
+  电流预算 2ms → 3V3 = 354mA
+
+【阶段3】IR Drop 8703ms
+  0.425mV / 1.199mΩ / 45593 铜节点 / 1343 迭代 / 收敛
+`
+
+### 顺带修复：safeDelay 的白等问题
+
+第一次实现有 bug：在 setTimeout 失效时会白等 ms 毫秒
+（测 5000ms 就真的等 5000ms）。
+
+改成先探测一次 setTimeout 是否工作（结果缓存），失效时立即返回。
+
+现在两个目标都满足：
+- setTimeout 正常 → 精确等 50ms
+- setTimeout 失效 → 立即返回 0ms
+
+### 测试
+
+482 → **499** 个，全通过。新增 sync-util 套件 17 个断言，
+其中 3 个是回归守卫：
+
+- ir.ts 不再用 setTimeout 让出
+- multi-ir.ts 不再用 setTimeout 让出
+- snapshot.ts 的 withTimeout 已移除
+
+---
+
 ## [1.5.0] - 2026-12-09
 
 **修复铺铜坐标系陷阱 —— 这是让 IR Drop 在真实板上可用的关键。**

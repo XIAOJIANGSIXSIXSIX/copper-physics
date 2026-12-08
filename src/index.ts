@@ -25,6 +25,7 @@ import { buildHeatmapPayload, buildCurrentHeatmapPayload, type HeatmapPayload } 
 import { computeCurrentDensity, estimateTemperatureRise, type CurrentDensityResult } from './core/current';
 import { computeCurrentBudget, formatCurrentBudget } from './core/current-budget';
 import { serializeSnapshot } from './core/snapshot-io';
+import { yieldToEventLoop, safeDelay } from './core/async-util';
 import { extractCopperPolygons, polygonsBounds } from './core/copper-extract';
 import type { BoardSnapshot } from './core/types';
 
@@ -157,10 +158,10 @@ export async function diagnosticScan(): Promise<void> {
 		const s = Date.now();
 		progress(0, `诊断：${name}`);
 		try {
-			const r = await Promise.race([
-				fn(),
-				new Promise<'TIMEOUT'>((res) => setTimeout(() => res('TIMEOUT'), ms)),
-			]);
+			// ⚠️ 不用 Promise.race + setTimeout 做超时 ——
+			//    setTimeout 在 EDA invoke 环境里永不触发，超时保护无效。
+			//    改为直接执行（诊断模式下用户能看到进度，不需要超时）
+			const r = await fn();
 			say(`${name}: ${r === 'TIMEOUT' ? `超时 ${Date.now() - s}ms` : `完成 ${Date.now() - s}ms`}`);
 			return r;
 		} catch (e) {
@@ -551,9 +552,7 @@ export async function exportSnapshot(): Promise<void> {
 			(choice: string) => {
 				if (!choice || typeof choice !== 'string') return;
 
-				setTimeout(() => {
-					void doExportSnapshot(snapshot, choice.startsWith('精简'));
-				}, 60);
+				void safeDelay(60).then(() => doExportSnapshot(snapshot, choice.startsWith('精简')));
 			},
 		);
 	} catch (e) {
@@ -731,9 +730,7 @@ export async function analyzeIRDrop(): Promise<void> {
 			}
 
 			// ★ 延迟到下一个事件循环，让选择框先关干净
-			setTimeout(() => {
-				askCurrentAndSolve(net);
-			}, 50);
+			void safeDelay(50).then(() => askCurrentAndSolve(net));
 		},
 	);
 }
@@ -785,7 +782,8 @@ async function runIRSolve(net: string, currentA: number): Promise<void> {
 			currentA,
 			onProgress: async (stage, pct) => {
 				progress(pct, stage);
-				await new Promise((r) => setTimeout(r, 0));
+				// ⚠️ 不用 setTimeout —— 它在 EDA invoke 环境里永不触发（实测）
+				await yieldToEventLoop();
 			},
 		});
 		hideProgress();
@@ -896,7 +894,7 @@ export async function analyzeCurrentDensity(): Promise<void> {
 			if (!net || typeof net !== 'string' || !netList.includes(net)) return;
 
 			// ★ 延迟弹下一个框：在回调里同步弹会导致第二个框被丢弃
-			setTimeout(() => askCurrentDensity(net), 60);
+			void safeDelay(60).then(() => askCurrentDensity(net));
 		},
 	);
 }
@@ -1078,7 +1076,7 @@ export async function analyzeMultiLayerIRDrop(): Promise<void> {
 			if (!net || typeof net !== 'string' || !mlNetList.includes(net)) return;
 
 			// ★ 延迟弹下一个框，避免与正在关闭的选择框冲突
-			setTimeout(() => askMultiLayerCurrent(net), 60);
+			void safeDelay(60).then(() => askMultiLayerCurrent(net));
 		},
 	);
 }
@@ -1113,7 +1111,7 @@ function askMultiLayerCurrent(net: string): void {
 							currentA,
 							onProgress: async (stage, pct) => {
 								progress(pct, stage);
-								await new Promise((res) => setTimeout(res, 0));
+								await yieldToEventLoop();
 							},
 						});
 						hideProgress();
