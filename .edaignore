@@ -8,6 +8,8 @@
 /src/
 /release/
 /scripts/
+*.bat
+/samples/
 /docs/
 /.editorconfig
 /.gitattributes
