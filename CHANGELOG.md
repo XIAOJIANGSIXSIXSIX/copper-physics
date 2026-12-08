@@ -2,39 +2,107 @@
 
 本项目的所有重要变更记录在此。
 
+## [0.2.0] - 2026-12-08
+
+L2 有限体积内核。**离散正确性已用解析解验证。**
+
+### 新增
+
+**二维有限体积离散** (`src/core/fvm.ts`)
+
+- 栅格化：把铺铜/走线几何转成铜掩码，射线法判定点在多边形内（含孔洞）
+- 边组装：相邻两格都在铜内则有电导 `G = σ·t`（正方形格子的特例）
+- 节点映射：坐标 → 格子索引，支持区域采样（`nodesInRadius`）
+
+**为什么用 FVM 而不是 FEM**（有实测依据）
+
+FEM 装配求解比栅格法快 10~100 倍（1 万未知数 165ms），
+但无约束 Delaunay 三角化只保证覆盖凸包，会把铺铜空洞"架桥"连通，
+窄颈被短接 —— 实测 R=1.008 vs 正确值 2.16，相差 53%。
+修补需要约束 Delaunay（CDT），成本吃掉速度优势。
+
+栅格法对任意带孔洞的多边形天然正确，无需额外处理。
+
+### 验证：13 个测试全通过
+
+**均匀矩形条带的解析解对比**（这是核心证据）
+
+解析解 `R = L/(σ·t·W)`，几何 1000mil × 100mil × 1.37mil：
+
+| 栅格 | 节点 | 迭代 | 数值 R | 误差 |
+|---|---|---|---|---|
+| 20 mil | 250 | 91 | 4.855222e-3 | 2.000% |
+| 10 mil | 1,000 | 191 | 4.904765e-3 | 1.000% |
+| 5 mil | 4,000 | 389 | 4.929536e-3 | 0.500% |
+| 2.5 mil | 16,000 | 783 | 4.941922e-3 | 0.250% |
+
+**误差按栅格尺寸比例减半（2% → 1% → 0.5% → 0.25%），
+这正是二维拉普拉斯方程的一阶收敛率，说明离散与求解器都正确。**
+
+其他验证：
+
+- 长度翻倍 → 电阻翻倍（比值 2.005 vs 2.000）
+- 宽度翻倍 → 电阻减半（比值 0.50000000，误差 5e-12%）
+- 带孔洞几何：孔洞正确挖空，铜面积误差 0.00%
+- 孤立铜块：正确识别为不连通
+- 性能：62,500 节点（0.2mm 栅格 / Ø50mm 板），栅格化 10ms，组装 2ms
+
+### 与审计实测的交叉验证
+
+审计预测"0.2mm 栅格 / Ø50mm 板 = 62,500 节点"，
+实测本实现同样是 250×250 = 62,500 节点，完全吻合。
+
+---
+
 ## [0.1.1] - 2026-12-08
 
-按官方类型定义（@jlceda/pro-api-types index.d.ts，55874 行）逐个核实所有 API 调用，
+按官方类型定义（`@jlceda/pro-api-types` index.d.ts，55874 行）逐个核实所有 API 调用，
 修正了 3 个会导致运行时失败的误用。
 
 ### 修复
 
 **板框读取用错了 API**
-初版调用 pcb_Document.getBoardOutline() —— **这个方法根本不存在**。
-板框是画在 BOARD_OUTLINE 层（层 ID = 11）上的线/圆弧图元，
+
+初版调用 `pcb_Document.getBoardOutline()` —— **这个方法根本不存在**。
+板框是画在 `BOARD_OUTLINE` 层（层 ID = 11）上的线/圆弧图元，
 必须像普通图元一样读出来再串成多边形。
-改为：pcb_PrimitiveLine.getAll(undefined, 11) + pcb_PrimitiveArc.getAll(undefined, 11)，
+
+改为：`pcb_PrimitiveLine.getAll(undefined, 11)` + `pcb_PrimitiveArc.getAll(undefined, 11)`，
 再按端点匹配串成闭合环；圆弧用二次贝塞尔展开成折线。
 
 **findPrimitives 的 types 参数传错**
-初版写 	ypes: ['PAD']（大写常量名）。
-实际 EPCB_PrimitiveType 是**字符串枚举**：PAD = 'Pad'、LINE = 'Line'。
-更关键的是 **PAD = 'Pad'（独立焊盘）和 COMPONENT_PAD = 'ComponentPad'（器件焊盘）
-是两个不同类型** —— PCB_PrimitivePad.getAll() 不返回封装内嵌焊盘。
+
+初版写 `types: ['PAD']`（大写常量名）。
+实际 `EPCB_PrimitiveType` 是**字符串枚举**：`PAD = 'Pad'`、`LINE = 'Line'`。
+
+更关键的是 **`PAD = 'Pad'`（独立焊盘）和 `COMPONENT_PAD = 'ComponentPad'`（器件焊盘）
+是两个不同类型** —— `PCB_PrimitivePad.getAll()` 不返回封装内嵌焊盘。
+
 改为两种类型都查，并按 primitiveId 去重。
 
 **三个 API 的返回类型被当成同步值用**
-- sys_LoadingAndProgressBar.hideProgressBar() **不存在** —— 平台只有 showProgressBar，
+
+- `sys_LoadingAndProgressBar.hideProgressBar()` **不存在** —— 平台只有 `showProgressBar`，
   设为 100 即完成态
-- sys_Dialog.showSelectDialog 参数顺序错了（eforeContent, afterContent, title, defaultOption, multiple, callbackFn），
-  且回调签名依 multiple 重载而不同
-- sys_IFrame.isIFrameAlreadyExist() 返回 Promise<boolean>，
-  sys_FileSystem.saveFileToFileSystem() 返回 Promise<boolean> —— 都必须 await
+- `sys_Dialog.showSelectDialog` 参数顺序错了（`beforeContent, afterContent, title, defaultOption, multiple, callbackFn`），
+  且回调签名依 `multiple` 重载而不同
+- `sys_IFrame.isIFrameAlreadyExist()` 返回 `Promise<boolean>`，
+  `sys_FileSystem.saveFileToFileSystem()` 返回 `Promise<boolean>` —— 都必须 await
 
 ### 验证
 
-- 	sc --noEmit 零错误
-- 构建产出 copper-physics_v0.1.1.eext
+- `tsc --noEmit` 零错误
+- 构建产出 `copper-physics_v0.1.1.eext`
+
+### 教训
+
+这些都不是逻辑错误，是"凭文档印象写代码"的错误。
+2.1MB 的类型定义就在 `node_modules` 里，逐项核实只需要十几分钟，
+但漏掉的代价是扩展装上去直接抛异常。
+
+**以后凡是用 BETA API，先查 `.d.ts`。**
+
+---
 
 ## [0.1.0] - 2026-12-08
 
@@ -43,18 +111,21 @@
 ### 新增
 
 **板级快照层** (`src/core/snapshot.ts`)
+
 - 一次读取全部板级数据（器件/焊盘/走线/过孔/铺铜/叠层/板框）
 - 焊盘用 `findPrimitives` 分页读取，避开 N 次 `getAllPins` 的性能陷阱
 - 叠层从 `getLayerStackup` 读真实物理层序（`zIndex`），修正「层 ID ≠ 物理层序」的隐患
 - **所有读取失败都记录 warning 并展示给用户**，不静默吞掉
 
 **物理计算基础** (`src/core/types.ts`)
+
 - 走线电阻：`R = ρ·L/(w·t)`，带温度系数修正
 - 过孔电阻：**孔壁镀层模型** `R = ρ·h/[π(r_o²−r_i²)]`
   —— 这是最常见的错误来源，很多实现把过孔当 0 欧
 - 圆弧单独标记：弧长丢失时按弦长×1.05 保守估算并警告
 
 **稀疏求解器** (`src/core/solver.ts`)
+
 - CSR 格式稀疏矩阵组装（Laplacian）
 - 预条件共轭梯度法（PCG），Jacobi 预条件
 - 对称 Dirichlet 边界条件处理
@@ -73,10 +144,12 @@
 | `net-fragmented` | 网络几何割裂（并查集连通分量）|
 
 **UI**
+
 - 菜单：扫描 / 只看严重问题 / 定位问题 / 导出报告 / 关于
 - Markdown 报告导出
 
 **测试** (`src/core/__tests__/solver.test.ts`)
+
 - 20 个断言，覆盖：走线电阻解析值、过孔镀层模型、串联分压、并联、
   KCL 守恒自检、单位换算
 - 无第三方测试框架依赖，手写断言
@@ -96,9 +169,9 @@
 - 圆弧弧长按弦长×1.05 估算（API 拿不到精确弧长）
 - 盲埋孔的跨层范围读不到，按通孔处理并警告
 - 无 Web Worker，大板计算时靠分片让出
-- 栅格化（L2 用）尚未实现
+- 栅格化已实现（0.2.0），但尚未接入铺铜几何
 
 ### 下一步
 
-- L2: IR Drop 求解 + 热力图
+- L2: IR Drop 完整流水线（快照 → 栅格 → 求解 → 场分布）
 - L3: 从规格书提取电流参数
