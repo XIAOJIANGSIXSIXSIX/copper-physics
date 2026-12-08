@@ -1,0 +1,113 @@
+/**
+ * 一键运行全部测试
+ *
+ * 用法：npm test
+ *
+ * 因为项目里没有引测试框架（避免额外依赖），
+ * 这个脚本负责：esbuild 打包各测试文件 → 用 node 跑 → 汇总结果。
+ */
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ROOT = process.cwd();
+const ESBUILD_WIN = join(ROOT, 'node_modules', '@esbuild', 'win32-x64', 'esbuild.exe');
+const ESBUILD_UNIX = join(ROOT, 'node_modules', '.bin', 'esbuild');
+
+const esbuild = existsSync(ESBUILD_WIN) ? ESBUILD_WIN : ESBUILD_UNIX;
+
+if (!existsSync(esbuild)) {
+	console.error('找不到 esbuild，请先 npm install');
+	process.exit(1);
+}
+
+const outDir = join(ROOT, 'build');
+if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
+
+const suites = [
+	{ name: 'solver', desc: '稀疏求解器 + 物理公式' },
+	{ name: 'fvm', desc: '有限体积离散（解析解验证）' },
+	{ name: 'geometry', desc: '几何解析（坐标系 / 圆弧）' },
+	{ name: 'ir', desc: 'IR Drop 端到端流水线' },
+];
+
+let totalPassed = 0;
+let totalFailed = 0;
+const results = [];
+
+console.log('\n' + '='.repeat(70));
+console.log('Copper Physics · 全量测试');
+console.log('='.repeat(70));
+
+for (const s of suites) {
+	const src = join(ROOT, 'src', 'core', '__tests__', `${s.name}.test.ts`);
+	const out = join(outDir, `${s.name}.test.mjs`);
+
+	if (!existsSync(src)) {
+		console.log(`\n[跳过] ${s.name} —— 测试文件不存在`);
+		continue;
+	}
+
+	console.log(`\n${'─'.repeat(70)}`);
+	console.log(`▶ ${s.name} —— ${s.desc}`);
+	console.log('─'.repeat(70));
+
+	// 打包
+	try {
+		execFileSync(
+			esbuild,
+			[src, '--bundle', '--platform=node', '--format=esm', `--outfile=${out}`, '--log-level=error'],
+			{ stdio: 'pipe' },
+		);
+	} catch (e) {
+		console.error(`  打包失败：${e.message}`);
+		totalFailed++;
+		results.push({ name: s.name, ok: false, reason: '打包失败' });
+		continue;
+	}
+
+	// 运行
+	let output = '';
+	let ok = true;
+	try {
+		output = execFileSync(process.execPath, [out], { encoding: 'utf-8', stdio: 'pipe' });
+	} catch (e) {
+		ok = false;
+		output = (e.stdout ?? '') + (e.stderr ?? '');
+	}
+
+	// 打印输出（去掉重复的分隔线）
+	for (const line of output.split('\n')) {
+		if (line.includes('=' .repeat(66)) || line.includes('='.repeat(70))) continue;
+		if (line.trim()) console.log(line);
+	}
+
+	// 解析结果
+	const m = output.match(/(\d+)\s*通过[，,]\s*(\d+)\s*失败/);
+	if (m) {
+		const p = Number(m[1]);
+		const f = Number(m[2]);
+		totalPassed += p;
+		totalFailed += f;
+		results.push({ name: s.name, ok: f === 0, passed: p, failed: f });
+	} else {
+		results.push({ name: s.name, ok, reason: '无法解析结果' });
+		if (!ok) totalFailed++;
+	}
+}
+
+// 汇总
+console.log('\n' + '='.repeat(70));
+console.log('汇总');
+console.log('='.repeat(70));
+for (const r of results) {
+	const mark = r.ok ? '✓' : '✗';
+	const detail = r.passed !== undefined ? `${r.passed} 通过 / ${r.failed} 失败` : (r.reason ?? '');
+	console.log(`  ${mark} ${r.name.padEnd(12)} ${detail}`);
+}
+console.log('');
+console.log(`  总计：${totalPassed} 通过，${totalFailed} 失败`);
+console.log('='.repeat(70) + '\n');
+
+process.exit(totalFailed > 0 ? 1 : 0);

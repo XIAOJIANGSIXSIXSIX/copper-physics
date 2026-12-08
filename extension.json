@@ -1,9 +1,9 @@
 {
 	"name": "copper-physics",
-	"uuid": "e07d9ad744aa487d9dbccd3dc997beed",
+	"uuid": "307e909d153b4e3c9897fb9ba34d90ca",
 	"displayName": "Copper Physics · 铜箔电学仿真",
-	"description": "在编辑器内分析 PCB 铜箔的电学行为：去耦电容距离、铺铜填充状态、网络割裂、IR Drop 压降。发现 DRC 报绿但物理上有问题的设计缺陷。",
-	"version": "0.2.0",
+	"description": "在编辑器内分析 PCB 铜箔的电学行为：电源轨 IR Drop 压降、去耦电容距离、铺铜填充状态、网络割裂。发现 DRC 报绿但物理上有问题的设计缺陷。",
+	"version": "0.3.0",
 	"publisher": "SMARTBAND",
 	"engines": {
 		"eda": "^4.1.0"
@@ -40,28 +40,33 @@
 				"menuItems": [
 					{
 						"id": "scan",
-						"title": "扫描当前板...",
+						"title": "① 扫描当前板（结构诊断）",
 						"registerFn": "quickScan"
 					},
 					{
 						"id": "errorsOnly",
-						"title": "只看严重问题",
+						"title": "② 只看严重问题",
 						"registerFn": "showErrorsOnly"
 					},
 					{
+						"id": "irDrop",
+						"title": "③ IR Drop 压降分析",
+						"registerFn": "analyzeIRDrop"
+					},
+					{
+						"id": "exportIR",
+						"title": "④ 导出 IR Drop 报告",
+						"registerFn": "exportIRReport"
+					},
+					{
 						"id": "jump",
-						"title": "定位问题...",
+						"title": "⑤ 定位问题",
 						"registerFn": "jumpToFindings"
 					},
 					{
 						"id": "export",
-						"title": "导出报告...",
+						"title": "⑥ 导出诊断报告",
 						"registerFn": "exportReport"
-					},
-					{
-						"id": "panel",
-						"title": "打开分析面板...",
-						"registerFn": "openPhysicsPanel"
 					},
 					{
 						"id": "about",

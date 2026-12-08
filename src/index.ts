@@ -12,7 +12,14 @@
 
 import extensionConfig from '../extension.json' with { type: 'json' };
 import { captureBoard } from './core/snapshot';
-import { runDiagnostics, type DiagnosticReport, type Severity } from './core/diagnostics';
+import {
+	runDiagnostics,
+	isPowerNet,
+	isGroundNet,
+	type DiagnosticReport,
+	type Severity,
+} from './core/diagnostics';
+import { solveIRDrop, type IRSolveResult } from './core/ir';
 import type { BoardSnapshot } from './core/types';
 
 /** 缓存最近一次快照，避免重复读取（读一遍板子约 400ms） */
@@ -223,6 +230,195 @@ async function ensureAnalyzed(): Promise<{
 		hideProgress();
 		eda.sys_Dialog.showInformationMessage(`分析失败：${String(e)}`, '错误');
 		return { snapshot: null, report: null };
+	}
+}
+
+/**
+ * IR Drop 分析
+ *
+ * 让用户选网络 + 输入电流，然后跑仿真。
+ *
+ * 为什么让用户手工输入电流：
+ *   PCB 数据里没有电流信息。审计明确指出"器件功耗数据不可得"，
+ *   所以只能靠用户输入或后续从规格书提取。
+ *   这一版先做手工输入，把链路跑通。
+ */
+export async function analyzeIRDrop(): Promise<void> {
+	// 1. 先拿到板数据
+	const { snapshot } = await ensureAnalyzed();
+	if (!snapshot) return;
+
+	// 2. 找出所有电源网络
+	const powerNets = new Set<string>();
+	for (const p of snapshot.pads) {
+		if (p.net && isPowerNet(p.net) && !isGroundNet(p.net)) powerNets.add(p.net);
+	}
+
+	if (powerNets.size === 0) {
+		eda.sys_Dialog.showInformationMessage(
+			'没有找到电源网络（网络名需包含 3V3 / VBAT / VBUS / VCC 等）',
+			'无法分析',
+		);
+		return;
+	}
+
+	const netList = [...powerNets].sort();
+
+	// 3. 让用户选网络
+	eda.sys_Dialog.showSelectDialog(
+		netList,
+		'选择要分析压降的电源网络',
+		undefined,
+		'IR Drop 分析',
+		undefined,
+		false,
+		async (net: string) => {
+			// 4. 让用户输入电流
+			// 签名：showInputDialog(beforeContent, afterContent, title, type, value, otherProperty, callbackFn)
+			eda.sys_Dialog.showInputDialog(
+				`请输入 ${net} 网络的总电流（单位 A，例如 0.1 表示 100mA）`,
+				undefined,
+				'IR Drop 分析',
+				'number',
+				0.1,
+				{ min: 0.001, max: 10, step: 0.01 },
+				async (input: any) => {
+					const currentA = Number(input);
+					if (!Number.isFinite(currentA) || currentA <= 0) {
+						eda.sys_Dialog.showInformationMessage('电流必须是正数', '输入无效');
+						return;
+					}
+
+					// 5. 跑仿真
+					try {
+						progress(5, '准备仿真...');
+						const result = await solveIRDrop(snapshot, {
+							net,
+							gridMil: 7.87, // 0.2mm
+							currentA,
+							onProgress: async (stage, pct) => {
+								progress(pct, stage);
+								// 让出主线程，避免界面卡死
+								await new Promise((r) => setTimeout(r, 0));
+							},
+						});
+						hideProgress();
+
+						lastIRResult = result;
+						eda.sys_Dialog.showInformationMessage(
+							buildIRReport(result),
+							'IR Drop 分析结果',
+						);
+					} catch (e) {
+						hideProgress();
+						eda.sys_Dialog.showInformationMessage(
+							`仿真失败：${String(e)}`,
+							'错误',
+						);
+					}
+				},
+			);
+		},
+	);
+}
+
+/** 缓存最近一次 IR 结果，供导出用 */
+let lastIRResult: IRSolveResult | null = null;
+
+/** 生成 IR Drop 报告文本 */
+function buildIRReport(r: IRSolveResult): string {
+	if (!r.ok) {
+		return `分析失败：${r.error}\n\n${r.warnings.join('\n')}`;
+	}
+
+	const L: string[] = [];
+	L.push(`网络 ${r.net}  @  ${r.currentA} A`);
+	L.push('');
+	L.push('压降');
+	L.push(`  ${(r.maxDropV * 1000).toFixed(2)} mV  （占总压 ${r.dropPercent.toFixed(3)}%）`);
+	L.push(`  等效电阻 ${(r.resistanceOhm * 1000).toFixed(2)} mΩ`);
+	L.push('');
+	L.push('路径');
+	L.push(`  源 ${r.sources.join(', ')}`);
+	L.push(`  汇 ${r.sinks.join(', ')}`);
+	L.push('');
+	L.push('栅格');
+	L.push(`  ${r.gridInfo.nx}×${r.gridInfo.ny} = ${r.gridInfo.totalNodes} 节点`);
+	L.push(`  铜节点 ${r.gridInfo.copperNodes}，边长 ${r.gridInfo.gridMil}mil`);
+	L.push('求解');
+	L.push(`  ${r.solverInfo.iterations} 次迭代，${r.solverInfo.solveMs}ms`);
+	L.push(`  残差 ${r.solverInfo.residual.toExponential(2)}，${r.solverInfo.converged ? '已收敛' : '未收敛'}`);
+
+	if (r.warnings.length > 0) {
+		L.push('');
+		L.push('提示');
+		for (const w of r.warnings) L.push(`  · ${w}`);
+	}
+
+	L.push('');
+	L.push('注：精度约 1%（0.2mm 栅格），用于相对判断而非精密仿真。');
+
+	return L.join('\n');
+}
+
+/** 导出 IR Drop 报告 */
+export async function exportIRReport(): Promise<void> {
+	if (!lastIRResult) {
+		eda.sys_Dialog.showInformationMessage(
+			'还没有 IR Drop 结果。请先运行「IR Drop 分析」。',
+			'提示',
+		);
+		return;
+	}
+
+	const r = lastIRResult;
+	const L: string[] = [];
+	L.push('# IR Drop 分析报告');
+	L.push('');
+	L.push(`生成时间：${new Date().toLocaleString()}`);
+	L.push('');
+	L.push('| 项 | 值 |');
+	L.push('|---|---|');
+	L.push(`| 网络 | ${r.net} |`);
+	L.push(`| 电流 | ${r.currentA} A |`);
+	L.push(`| 最大压降 | ${(r.maxDropV * 1000).toFixed(3)} mV |`);
+	L.push(`| 压降占比 | ${r.dropPercent.toFixed(3)}% |`);
+	L.push(`| 等效电阻 | ${(r.resistanceOhm * 1000).toFixed(3)} mΩ |`);
+	L.push(`| 源 | ${r.sources.join(', ')} |`);
+	L.push(`| 汇 | ${r.sinks.join(', ')} |`);
+	L.push(`| 栅格 | ${r.gridInfo.nx}×${r.gridInfo.ny} (${r.gridInfo.gridMil}mil) |`);
+	L.push(`| 铜节点 | ${r.gridInfo.copperNodes} |`);
+	L.push(`| 迭代次数 | ${r.solverInfo.iterations} |`);
+	L.push(`| 求解耗时 | ${r.solverInfo.solveMs} ms |`);
+	L.push(`| 收敛 | ${r.solverInfo.converged ? '是' : '否'} |`);
+	L.push('');
+	if (r.warnings.length > 0) {
+		L.push('## 提示');
+		L.push('');
+		for (const w of r.warnings) L.push(`- ${w}`);
+	}
+	L.push('');
+	L.push('---');
+	L.push('');
+	L.push('*由 Copper Physics 生成。精度约 1%（0.2mm 栅格）。*');
+
+	try {
+		const md = L.join('\n');
+		const file = new File([md], `ir-drop-${r.net}-${Date.now()}.md`, {
+			type: 'text/markdown',
+		});
+		const docPath = await eda.sys_FileSystem.getDocumentsPath?.();
+		if (!docPath) {
+			eda.sys_Dialog.showInformationMessage('无法确定文档目录', '导出失败');
+			return;
+		}
+		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
+		eda.sys_Dialog.showInformationMessage(
+			ok ? `报告已导出到：\n${docPath}` : '导出失败（可能已存在同名文件）',
+			ok ? '导出成功' : '导出失败',
+		);
+	} catch (e) {
+		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
 	}
 }
 

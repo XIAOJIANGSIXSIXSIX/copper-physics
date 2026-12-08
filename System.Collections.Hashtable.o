@@ -1,0 +1,830 @@
+// src/core/types.ts
+var COPPER_RESISTIVITY = 1724e-11;
+var COPPER_TEMP_COEFF = 393e-5;
+
+// src/core/fvm.ts
+function pointInPolygon(px, py, poly) {
+  if (poly.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const yi = poly[i][1];
+    const xj = poly[j][0];
+    const yj = poly[j][1];
+    const intersect = yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+function pointInPolygonWithHoles(px, py, outer, holes) {
+  if (!pointInPolygon(px, py, outer)) return false;
+  for (const h of holes) {
+    if (pointInPolygon(px, py, h)) return false;
+  }
+  return true;
+}
+function rasterize(options, areas) {
+  const { gridMil, thicknessMil, bounds } = options;
+  const tempC = options.tempC ?? 20;
+  const nx = Math.max(1, Math.ceil((bounds.maxX - bounds.minX) / gridMil));
+  const ny = Math.max(1, Math.ceil((bounds.maxY - bounds.minY) / gridMil));
+  const originX = bounds.minX;
+  const originY = bounds.minY;
+  const copper = new Uint8Array(nx * ny);
+  for (let iy = 0; iy < ny; iy++) {
+    const cy = originY + (iy + 0.5) * gridMil;
+    for (let ix = 0; ix < nx; ix++) {
+      const cx = originX + (ix + 0.5) * gridMil;
+      let inside = false;
+      for (const area of areas) {
+        if (pointInPolygonWithHoles(cx, cy, area.outer, area.holes ?? [])) {
+          inside = true;
+          break;
+        }
+      }
+      if (inside) copper[iy * nx + ix] = 1;
+    }
+  }
+  const rho = COPPER_RESISTIVITY * (1 + COPPER_TEMP_COEFF * (tempC - 20));
+  return {
+    nx,
+    ny,
+    originX,
+    originY,
+    gridMil,
+    copper,
+    thicknessMil,
+    sigma: 1 / rho
+  };
+}
+function assembleEdges(grid) {
+  const { nx, ny, copper, thicknessMil } = grid;
+  const MIL_TO_M = 254e-7;
+  const tMeter = thicknessMil * MIL_TO_M;
+  const g = grid.sigma * tMeter;
+  const edges = [];
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const idx = iy * nx + ix;
+      if (!copper[idx]) continue;
+      if (ix + 1 < nx) {
+        const right = iy * nx + (ix + 1);
+        if (copper[right]) edges.push([idx, right, g]);
+      }
+      if (iy + 1 < ny) {
+        const up = (iy + 1) * nx + ix;
+        if (copper[up]) edges.push([idx, up, g]);
+      }
+    }
+  }
+  return edges;
+}
+function pointToNode(grid, x, y) {
+  const ix = Math.floor((x - grid.originX) / grid.gridMil);
+  const iy = Math.floor((y - grid.originY) / grid.gridMil);
+  if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny) return -1;
+  const idx = iy * grid.nx + ix;
+  return grid.copper[idx] ? idx : -1;
+}
+
+// src/core/solver.ts
+var LaplacianBuilder = class {
+  edges = [];
+  // [i, j, conductance]
+  n;
+  constructor(nodeCount) {
+    this.n = nodeCount;
+  }
+  /**
+   * 加一条边
+   * @param i 节点 i
+   * @param j 节点 j
+   * @param resistance 电阻（Ω），内部转成电导
+   */
+  addResistor(i, j, resistance) {
+    if (i === j || !Number.isFinite(resistance) || resistance <= 0) return;
+    const g = 1 / resistance;
+    this.edges.push([i, j, g]);
+  }
+  /** 构建 CSR 格式的 Laplacian */
+  build() {
+    const n = this.n;
+    const deg = new Int32Array(n);
+    for (const [i, j] of this.edges) {
+      deg[i]++;
+      deg[j]++;
+    }
+    const rowPtr = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      rowPtr[i + 1] = rowPtr[i] + deg[i] + 1;
+    }
+    const nnz = rowPtr[n];
+    const colIdx = new Int32Array(nnz);
+    const values = new Float64Array(nnz);
+    const cursor = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      cursor[i] = rowPtr[i] + 1;
+      colIdx[rowPtr[i]] = i;
+      values[rowPtr[i]] = 0;
+    }
+    for (const [i, j, g] of this.edges) {
+      values[rowPtr[i]] += g;
+      values[rowPtr[j]] += g;
+      let pos = cursor[i]++;
+      colIdx[pos] = j;
+      values[pos] = -g;
+      pos = cursor[j]++;
+      colIdx[pos] = i;
+      values[pos] = -g;
+    }
+    return { rowPtr, colIdx, values, n };
+  }
+};
+function spmv(A, x, out) {
+  const y = out ?? new Float64Array(A.n);
+  for (let i = 0; i < A.n; i++) {
+    let sum = 0;
+    const start = A.rowPtr[i];
+    const end = A.rowPtr[i + 1];
+    for (let k = start; k < end; k++) {
+      const j = A.colIdx[k];
+      if (j >= 0) sum += A.values[k] * x[j];
+    }
+    y[i] = sum;
+  }
+  return y;
+}
+function dot(a, b, n) {
+  let s = 0;
+  for (let i = 0; i < n; i++) s += a[i] * b[i];
+  return s;
+}
+async function solvePCG(A, b, maxIter = 2e3, tol = 1e-8, onProgress) {
+  const n = A.n;
+  const x = new Float64Array(n);
+  const r = new Float64Array(b);
+  const z = new Float64Array(n);
+  const p = new Float64Array(n);
+  const Ap = new Float64Array(n);
+  const invDiag = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let diag = 0;
+    const start = A.rowPtr[i];
+    const end = A.rowPtr[i + 1];
+    for (let k = start; k < end; k++) {
+      if (A.colIdx[k] === i) diag += A.values[k];
+    }
+    invDiag[i] = diag !== 0 ? 1 / diag : 1;
+  }
+  const bNorm = Math.sqrt(dot(b, b, n)) || 1;
+  for (let i = 0; i < n; i++) z[i] = invDiag[i] * r[i];
+  p.set(z);
+  let rz = dot(r, z, n);
+  let iter = 0;
+  let residual = Math.sqrt(dot(r, r, n)) / bNorm;
+  const yieldEvery = 50;
+  while (iter < maxIter && residual > tol) {
+    spmv(A, p, Ap);
+    const pAp = dot(p, Ap, n);
+    if (pAp === 0) break;
+    const alpha = rz / pAp;
+    for (let i = 0; i < n; i++) {
+      x[i] += alpha * p[i];
+      r[i] -= alpha * Ap[i];
+    }
+    for (let i = 0; i < n; i++) z[i] = invDiag[i] * r[i];
+    const rzNew = dot(r, z, n);
+    const beta = rzNew / rz;
+    for (let i = 0; i < n; i++) p[i] = z[i] + beta * p[i];
+    rz = rzNew;
+    iter++;
+    residual = Math.sqrt(dot(r, r, n)) / bNorm;
+    if (onProgress && iter % yieldEvery === 0) {
+      await onProgress(iter, residual);
+    }
+  }
+  return { x, iterations: iter, residual, converged: residual <= tol };
+}
+function applyDirichlet(A, b, fixedNodes) {
+  const n = A.n;
+  const bNew = new Float64Array(b);
+  const rowPtr = new Int32Array(A.rowPtr);
+  const colIdx = new Int32Array(A.colIdx);
+  const values = new Float64Array(A.values);
+  const fixed = new Set(fixedNodes.keys());
+  for (const [node, voltage] of fixedNodes) {
+    const start = rowPtr[node];
+    const end = rowPtr[node + 1];
+    for (let k = start; k < end; k++) {
+      colIdx[k] = -1;
+      values[k] = 0;
+    }
+    colIdx[start] = node;
+    values[start] = 1;
+    bNew[node] = voltage;
+  }
+  for (let i = 0; i < n; i++) {
+    if (fixed.has(i)) continue;
+    const start = rowPtr[i];
+    const end = rowPtr[i + 1];
+    for (let k = start; k < end; k++) {
+      const j = colIdx[k];
+      if (j >= 0 && fixed.has(j)) {
+        const vj = fixedNodes.get(j);
+        bNew[i] -= values[k] * vj;
+        values[k] = 0;
+        colIdx[k] = -1;
+      }
+    }
+  }
+  return { A: { rowPtr, colIdx, values, n }, b: bNew };
+}
+
+// src/core/ir.ts
+function extractCopperRegions(snapshot, net, layerId, warnings) {
+  const polys = [];
+  for (const pour of snapshot.pours) {
+    if (pour.net !== net || pour.layerId !== layerId) continue;
+    for (const src of pour.fillPolygons) {
+      if (src.length < 3) continue;
+      polys.push({ outer: src, holes: [] });
+    }
+  }
+  for (const t of snapshot.traces) {
+    if (t.net !== net || t.layerId !== layerId) continue;
+    const halfW = t.widthMil / 2;
+    const dx = t.x2 - t.x1;
+    const dy = t.y2 - t.y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const pts = [
+      [t.x1 + nx * halfW, t.y1 + ny * halfW],
+      [t.x2 + nx * halfW, t.y2 + ny * halfW],
+      [t.x2 - nx * halfW, t.y2 - ny * halfW],
+      [t.x1 - nx * halfW, t.y1 - ny * halfW]
+    ];
+    polys.push({ outer: pts, holes: [] });
+  }
+  return polys;
+}
+function autoPickEndpoints(snapshot, net, sourcePads, sinkPads) {
+  const warnings = [];
+  const pads = snapshot.pads.filter((p) => p.net === net);
+  if (pads.length < 2) {
+    return { sources: [], sinks: [], warnings: [`\u7F51\u7EDC ${net} \u7684\u710A\u76D8\u5C11\u4E8E 2 \u4E2A`] };
+  }
+  if (sourcePads && sourcePads.length > 0 && sinkPads && sinkPads.length > 0) {
+    return { sources: sourcePads, sinks: sinkPads, warnings };
+  }
+  const cx = (snapshot.outline.bbox.minX + snapshot.outline.bbox.maxX) / 2;
+  const cy = (snapshot.outline.bbox.minY + snapshot.outline.bbox.maxY) / 2;
+  const padKey = (p) => p.componentDesignator ? `${p.componentDesignator}.${p.padNumber}` : p.id;
+  let srcPad = pads[0];
+  let maxDist = 0;
+  for (const p of pads) {
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    if (d > maxDist) {
+      maxDist = d;
+      srcPad = p;
+    }
+  }
+  let sinkPad = pads[0];
+  let maxDist2 = 0;
+  for (const p of pads) {
+    const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
+    if (d > maxDist2) {
+      maxDist2 = d;
+      sinkPad = p;
+    }
+  }
+  warnings.push(
+    `\u81EA\u52A8\u9009\u6E90/\u6C47\uFF1A\u6E90=${padKey(srcPad)} \u6C47=${padKey(sinkPad)}\uFF08\u53EF\u7528\u53C2\u6570\u663E\u5F0F\u6307\u5B9A\uFF09`
+  );
+  return {
+    sources: [padKey(srcPad)],
+    sinks: [padKey(sinkPad)],
+    warnings
+  };
+}
+function findPadByKey(snapshot, key, net) {
+  const m = key.match(/^(.+)\.([^.]+)$/);
+  if (m) {
+    const [, des, num] = m;
+    for (const p of snapshot.pads) {
+      if (p.componentDesignator === des && p.padNumber === num && p.net === net) {
+        return { x: p.x, y: p.y };
+      }
+    }
+  }
+  for (const p of snapshot.pads) {
+    if (p.id === key && p.net === net) {
+      return { x: p.x, y: p.y };
+    }
+  }
+  return null;
+}
+async function solveIRDrop(snapshot, options) {
+  const warnings = [];
+  const gridMil = options.gridMil ?? 7.87;
+  const currentA = options.currentA ?? 0.1;
+  const tempC = options.tempC ?? 20;
+  const progress = async (stage, pct) => {
+    if (options.onProgress) await options.onProgress(stage, pct);
+  };
+  const fail = (msg) => ({
+    ok: false,
+    error: msg,
+    net: options.net,
+    currentA,
+    resistanceOhm: NaN,
+    maxDropV: NaN,
+    dropPercent: NaN,
+    sources: [],
+    sinks: [],
+    gridInfo: { nx: 0, ny: 0, gridMil, copperNodes: 0, totalNodes: 0 },
+    solverInfo: { iterations: 0, residual: 0, converged: false, solveMs: 0 },
+    warnings
+  });
+  await progress("\u9009\u62E9\u7AEF\u70B9", 5);
+  const ep = autoPickEndpoints(snapshot, options.net, options.sourcePads, options.sinkPads);
+  warnings.push(...ep.warnings);
+  if (ep.sources.length === 0 || ep.sinks.length === 0) {
+    return fail(`\u7F51\u7EDC ${options.net} \u627E\u4E0D\u5230\u53EF\u7528\u7684\u6E90/\u6C47\u710A\u76D8`);
+  }
+  const srcPt = findPadByKey(snapshot, ep.sources[0], options.net);
+  const sinkPt = findPadByKey(snapshot, ep.sinks[0], options.net);
+  if (!srcPt) return fail(`\u627E\u4E0D\u5230\u6E90\u710A\u76D8 ${ep.sources[0]}`);
+  if (!sinkPt) return fail(`\u627E\u4E0D\u5230\u6C47\u710A\u76D8 ${ep.sinks[0]}`);
+  const netPours = snapshot.pours.filter((p) => p.net === options.net);
+  let targetLayer = 1;
+  if (netPours.length > 0) {
+    const withFill = netPours.filter((p) => p.hasFill);
+    targetLayer = (withFill.length > 0 ? withFill[0] : netPours[0]).layerId;
+  } else {
+    const layerCount = /* @__PURE__ */ new Map();
+    for (const t of snapshot.traces) {
+      if (t.net !== options.net) continue;
+      layerCount.set(t.layerId, (layerCount.get(t.layerId) ?? 0) + t.widthMil);
+    }
+    let best = 0;
+    for (const [l, c] of layerCount) {
+      if (c > best) {
+        best = c;
+        targetLayer = l;
+      }
+    }
+  }
+  await progress("\u63D0\u53D6\u94DC\u51E0\u4F55", 15);
+  const polys = extractCopperRegions(snapshot, options.net, targetLayer, warnings);
+  if (polys.length === 0) {
+    return fail(
+      `\u7F51\u7EDC ${options.net} \u5728\u5C42 ${targetLayer} \u4E0A\u6CA1\u6709\u94DC\uFF08\u65E0\u94FA\u94DC\u4E5F\u65E0\u8D70\u7EBF\uFF09`
+    );
+  }
+  await progress("\u6805\u683C\u5316", 30);
+  const layerInfo = snapshot.copperLayers.find((l) => l.id === targetLayer);
+  const thicknessMil = layerInfo?.thicknessMil ?? 1.37;
+  if (!layerInfo) {
+    warnings.push(`\u5C42 ${targetLayer} \u7684\u53E0\u5C42\u4FE1\u606F\u7F3A\u5931\uFF0C\u94DC\u539A\u6309\u9ED8\u8BA4 1oz \u5904\u7406`);
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of polys) {
+    for (const [x, y] of p.outer) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    return fail("\u94DC\u51E0\u4F55\u5305\u56F4\u76D2\u8BA1\u7B97\u5931\u8D25");
+  }
+  const margin = gridMil * 2;
+  const bounds = {
+    minX: minX - margin,
+    minY: minY - margin,
+    maxX: maxX + margin,
+    maxY: maxY + margin
+  };
+  const gridOpts = { gridMil, thicknessMil, tempC, bounds };
+  const grid = rasterize(gridOpts, polys);
+  let copperNodes = 0;
+  for (let i = 0; i < grid.copper.length; i++) copperNodes += grid.copper[i];
+  if (copperNodes < 10) {
+    return fail(
+      `\u6805\u683C\u5316\u540E\u94DC\u8282\u70B9\u53EA\u6709 ${copperNodes} \u4E2A\uFF0C\u592A\u5C11\uFF08\u6805\u683C ${gridMil}mil \u53EF\u80FD\u592A\u7C97\uFF09`
+    );
+  }
+  await progress("\u7EC4\u88C5\u7535\u963B\u7F51\u7EDC", 45);
+  const edges = assembleEdges(grid);
+  const srcNode = pointToNode(grid, srcPt.x, srcPt.y);
+  const sinkNode = pointToNode(grid, sinkPt.x, sinkPt.y);
+  if (srcNode < 0) {
+    warnings.push(
+      `\u6E90\u710A\u76D8 ${ep.sources[0]} \u843D\u5728\u6805\u683C\u7684\u94DC\u5916\uFF08\u53EF\u80FD\u5728\u8FB9\u7F18\uFF09\uFF0C\u6539\u7528\u9644\u8FD1\u8282\u70B9`
+    );
+  }
+  if (sinkNode < 0) {
+    warnings.push(`\u6C47\u710A\u76D8 ${ep.sinks[0]} \u843D\u5728\u6805\u683C\u7684\u94DC\u5916\uFF0C\u6539\u7528\u9644\u8FD1\u8282\u70B9`);
+  }
+  const nearestCopperNode = (x, y) => {
+    const direct = pointToNode(grid, x, y);
+    if (direct >= 0) return direct;
+    for (let r = 1; r <= 20; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+          const n = pointToNode(grid, x + dx * gridMil, y + dy * gridMil);
+          if (n >= 0) return n;
+        }
+      }
+    }
+    return -1;
+  };
+  const srcN = nearestCopperNode(srcPt.x, srcPt.y);
+  const sinkN = nearestCopperNode(sinkPt.x, sinkPt.y);
+  if (srcN < 0 || sinkN < 0) {
+    return fail("\u6E90\u6216\u6C47\u710A\u76D8\u65E0\u6CD5\u6620\u5C04\u5230\u94DC\u8282\u70B9\uFF08\u94DC\u533A\u57DF\u4E0D\u8FDE\u901A\uFF1F\uFF09");
+  }
+  const nodeCount = grid.nx * grid.ny;
+  const builder = new LaplacianBuilder(nodeCount);
+  for (const [i, j, g] of edges) {
+    builder.addResistor(i, j, 1 / g);
+  }
+  const A = builder.build();
+  const b = new Float64Array(nodeCount);
+  b[srcN] += currentA;
+  const fixed = /* @__PURE__ */ new Map();
+  fixed.set(sinkN, 0);
+  await progress("\u6C42\u89E3\u7535\u538B\u573A", 60);
+  const tSolve0 = Date.now();
+  const { A: Af, b: bf } = applyDirichlet(A, b, fixed);
+  const result = await solvePCG(Af, bf, 2e4, 1e-10, async (iter, residual) => {
+    await progress(`\u6C42\u89E3\u4E2D (${iter} \u6B21\u8FED\u4EE3, \u6B8B\u5DEE ${residual.toExponential(1)})`, 60 + Math.min(30, iter / 100));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  const solveMs = Date.now() - tSolve0;
+  await progress("\u6574\u7406\u7ED3\u679C", 95);
+  if (!result.converged) {
+    warnings.push(
+      `\u6C42\u89E3\u672A\u6536\u655B\uFF08\u6B8B\u5DEE ${result.residual.toExponential(2)}\uFF09\uFF0C\u7ED3\u679C\u53EF\u80FD\u4E0D\u51C6`
+    );
+  }
+  let maxV = 0;
+  let sumV = 0;
+  let countV = 0;
+  for (let i = 0; i < nodeCount; i++) {
+    if (!grid.copper[i]) continue;
+    const v = result.x[i];
+    if (!Number.isFinite(v)) continue;
+    if (v > maxV) maxV = v;
+    sumV += v;
+    countV++;
+  }
+  const maxDropV = maxV;
+  const nominalV = estimateNominalVoltage(options.net);
+  const dropPercent = nominalV > 0 ? maxDropV / nominalV * 100 : NaN;
+  if (dropPercent > 5) {
+    warnings.push(
+      `\u538B\u964D ${dropPercent.toFixed(1)}% \u8D85\u8FC7 5%\uFF0C\u5728\u8BE5\u7535\u6D41\u4E0B\u4E0D\u53EF\u63A5\u53D7`
+    );
+  }
+  const normalizedField = new Float64Array(nodeCount);
+  for (let i = 0; i < nodeCount; i++) {
+    if (!grid.copper[i]) continue;
+    normalizedField[i] = maxV > 0 ? result.x[i] / maxV : 0;
+  }
+  const resistanceOhm = currentA > 0 ? maxDropV / currentA : NaN;
+  return {
+    ok: true,
+    net: options.net,
+    currentA,
+    resistanceOhm,
+    maxDropV,
+    dropPercent,
+    sources: ep.sources,
+    sinks: ep.sinks,
+    gridInfo: {
+      nx: grid.nx,
+      ny: grid.ny,
+      gridMil,
+      copperNodes,
+      totalNodes: nodeCount
+    },
+    solverInfo: {
+      iterations: result.iterations,
+      residual: result.residual,
+      converged: result.converged,
+      solveMs
+    },
+    voltageField: result.x,
+    normalizedField,
+    warnings
+  };
+}
+function estimateNominalVoltage(net) {
+  const n = net.toUpperCase();
+  if (/3V3|3\.3V/.test(n)) return 3.3;
+  if (/5V|VBUS|VIN/.test(n)) return 5;
+  if (/1V8|1\.8V/.test(n)) return 1.8;
+  if (/2V8|2\.8V|LCD_VCC/.test(n)) return 2.8;
+  if (/VBAT/.test(n)) return 3.7;
+  if (/VLED/.test(n)) return 9;
+  return 0;
+}
+
+// src/core/__tests__/ir.test.ts
+var passed = 0;
+var failed = 0;
+function assertTrue(cond, msg) {
+  if (cond) {
+    passed++;
+    console.log(`  \u2713 ${msg}`);
+  } else {
+    failed++;
+    console.log(`  \u2717 ${msg}`);
+  }
+}
+function assertClose(a, b, tol, msg) {
+  const rel = b !== 0 ? Math.abs(a - b) / Math.abs(b) : Math.abs(a);
+  if (rel <= tol) {
+    passed++;
+    console.log(`  \u2713 ${msg}  (${a.toExponential(4)} \u2248 ${b.toExponential(4)}, \u8BEF\u5DEE ${(rel * 100).toFixed(2)}%)`);
+  } else {
+    failed++;
+    console.log(`  \u2717 ${msg}  \u5B9E\u9645 ${a.toExponential(4)}, \u671F\u671B ${b.toExponential(4)}, \u8BEF\u5DEE ${(rel * 100).toFixed(2)}% > ${(tol * 100).toFixed(1)}%`);
+  }
+}
+function makeStraightTraceBoard(lengthMil = 2e3, widthMil = 100) {
+  const thicknessMil = 1.37;
+  return {
+    timestamp: Date.now(),
+    projectName: "synthetic-test",
+    documentName: "test",
+    outline: {
+      points: [
+        [0, 0],
+        [lengthMil, 0],
+        [lengthMil, widthMil],
+        [0, widthMil]
+      ],
+      bbox: { minX: 0, minY: 0, maxX: lengthMil, maxY: widthMil }
+    },
+    copperLayers: [
+      {
+        id: 1,
+        name: "Top",
+        zIndex: 0,
+        thicknessMil,
+        dielectricBelowMil: 0,
+        permittivity: 4.4,
+        lossTangent: 0.02,
+        material: "FR4"
+      }
+    ],
+    traces: [
+      {
+        id: "tr1",
+        net: "3V3",
+        layerId: 1,
+        x1: 0,
+        y1: widthMil / 2,
+        x2: lengthMil,
+        y2: widthMil / 2,
+        widthMil,
+        isArc: false,
+        trueLengthMil: lengthMil
+      }
+    ],
+    vias: [],
+    pours: [],
+    pads: [
+      {
+        id: "pad-src",
+        net: "3V3",
+        layerId: 1,
+        x: 10,
+        y: widthMil / 2,
+        widthMil: 40,
+        heightMil: 40,
+        rotation: 0,
+        componentDesignator: "U2",
+        padNumber: "5",
+        isThroughHole: false
+      },
+      {
+        id: "pad-sink",
+        net: "3V3",
+        layerId: 1,
+        x: lengthMil - 10,
+        y: widthMil / 2,
+        widthMil: 40,
+        heightMil: 40,
+        rotation: 0,
+        componentDesignator: "U1",
+        padNumber: "3",
+        isThroughHole: false
+      }
+    ],
+    components: [],
+    warnings: []
+  };
+}
+function makePourPlaneBoard(sizeMil = 1e3) {
+  const thicknessMil = 1.37;
+  const fill = [
+    [0, 0],
+    [sizeMil, 0],
+    [sizeMil, sizeMil],
+    [0, sizeMil]
+  ];
+  return {
+    timestamp: Date.now(),
+    projectName: "synthetic-pour-test",
+    documentName: "test",
+    outline: {
+      points: fill,
+      bbox: { minX: 0, minY: 0, maxX: sizeMil, maxY: sizeMil }
+    },
+    copperLayers: [
+      {
+        id: 16,
+        name: "Inner2",
+        zIndex: 2,
+        thicknessMil,
+        dielectricBelowMil: 8,
+        permittivity: 4.4,
+        lossTangent: 0.02,
+        material: "FR4"
+      }
+    ],
+    traces: [],
+    vias: [],
+    pours: [
+      {
+        id: "pour-3v3",
+        net: "3V3",
+        layerId: 16,
+        pourName: "P_3V3",
+        fillPolygons: [fill],
+        hasFill: true
+      }
+    ],
+    pads: [
+      {
+        id: "pad-src",
+        net: "3V3",
+        layerId: 16,
+        x: 20,
+        y: sizeMil / 2,
+        widthMil: 40,
+        heightMil: 40,
+        rotation: 0,
+        componentDesignator: "U2",
+        padNumber: "5",
+        isThroughHole: false
+      },
+      {
+        id: "pad-sink",
+        net: "3V3",
+        layerId: 16,
+        x: sizeMil - 20,
+        y: sizeMil / 2,
+        widthMil: 40,
+        heightMil: 40,
+        rotation: 0,
+        componentDesignator: "U1",
+        padNumber: "3",
+        isThroughHole: false
+      }
+    ],
+    components: [],
+    warnings: []
+  };
+}
+async function main() {
+  console.log("\n" + "=".repeat(70));
+  console.log("IR Drop \u6D41\u6C34\u7EBF\u7AEF\u5230\u7AEF\u9A8C\u8BC1");
+  console.log("=".repeat(70));
+  console.log("\n[1] \u94DC\u5E26\u8D70\u7EBF \u2014\u2014 \u4E0E\u89E3\u6790\u89E3\u5BF9\u6BD4");
+  {
+    const L = 2e3;
+    const W = 100;
+    const t = 1.37;
+    const rho = 1724e-11;
+    const MIL_TO_M = 254e-7;
+    const R_analytic = L * MIL_TO_M / (1 / rho * (t * MIL_TO_M) * (W * MIL_TO_M));
+    console.log(`    \u51E0\u4F55 ${L}\xD7${W}mil\uFF0C\u94DC\u539A ${t}mil`);
+    console.log(`    \u89E3\u6790\u89E3 R = ${R_analytic.toExponential(6)} \u03A9`);
+    const board = makeStraightTraceBoard(L, W);
+    const I = 0.1;
+    const r = await solveIRDrop(board, {
+      net: "3V3",
+      gridMil: 5,
+      currentA: I
+    });
+    console.log(`
+    \u6C42\u89E3\u7ED3\u679C:`);
+    console.log(`      ok=${r.ok}  ${r.error ?? ""}`);
+    console.log(`      \u6805\u683C ${r.gridInfo.nx}\xD7${r.gridInfo.ny}\uFF0C\u94DC\u8282\u70B9 ${r.gridInfo.copperNodes}`);
+    console.log(`      \u8FED\u4EE3 ${r.solverInfo.iterations}\uFF0C\u6B8B\u5DEE ${r.solverInfo.residual.toExponential(2)}`);
+    console.log(`      \u8017\u65F6 ${r.solverInfo.solveMs}ms`);
+    console.log(`      \u538B\u964D ${r.maxDropV.toExponential(4)} V`);
+    console.log(`      \u7B49\u6548\u7535\u963B ${r.resistanceOhm.toExponential(4)} \u03A9`);
+    console.log(`      \u538B\u964D\u5360\u6BD4 ${r.dropPercent.toFixed(3)}%`);
+    assertTrue(r.ok, "\u6C42\u89E3\u6210\u529F");
+    if (r.ok) {
+      assertClose(r.resistanceOhm, R_analytic, 0.15, "\u7B49\u6548\u7535\u963B\u4E0E\u89E3\u6790\u89E3\u4E00\u81F4\uFF08\u5BB9\u5DEE 15%\uFF09");
+      assertTrue(r.solverInfo.converged, "PCG \u6536\u655B");
+      assertTrue(r.gridInfo.copperNodes > 1e3, "\u94DC\u8282\u70B9\u6570\u91CF\u5408\u7406");
+      assertTrue(r.maxDropV > 0, "\u538B\u964D\u4E3A\u6B63");
+    }
+  }
+  console.log("\n[2] \u94FA\u94DC\u5E73\u9762 \u2014\u2014 \u9A8C\u8BC1\u80FD\u5904\u7406\u5927\u9762\u79EF\u94DC");
+  {
+    const board = makePourPlaneBoard(1e3);
+    const I = 0.5;
+    const r = await solveIRDrop(board, {
+      net: "3V3",
+      gridMil: 5,
+      currentA: I
+    });
+    console.log(`    \u6C42\u89E3\u7ED3\u679C:`);
+    console.log(`      ok=${r.ok}  ${r.error ?? ""}`);
+    console.log(`      \u6805\u683C ${r.gridInfo.nx}\xD7${r.gridInfo.ny}\uFF0C\u94DC\u8282\u70B9 ${r.gridInfo.copperNodes}`);
+    console.log(`      \u8FED\u4EE3 ${r.solverInfo.iterations}`);
+    console.log(`      \u538B\u964D ${r.maxDropV.toExponential(4)} V`);
+    console.log(`      \u7B49\u6548\u7535\u963B ${r.resistanceOhm.toExponential(4)} \u03A9`);
+    assertTrue(r.ok, "\u94FA\u94DC\u5E73\u9762\u6C42\u89E3\u6210\u529F");
+    if (r.ok) {
+      assertTrue(r.gridInfo.copperNodes > 3e4, "\u94FA\u94DC\u9762\u79EF\u88AB\u6B63\u786E\u6805\u683C\u5316\uFF08>3\u4E07\u8282\u70B9\uFF09");
+      const rho = 1724e-11;
+      const MIL_TO_M = 254e-7;
+      const L_m = 960 * MIL_TO_M;
+      const W_m = 1e3 * MIL_TO_M;
+      const t_m = 1.37 * MIL_TO_M;
+      const R_uniform = L_m / (1 / rho * t_m * W_m);
+      console.log(`      \u5747\u5300\u5206\u5E03\u5047\u8BBE R \u2248 ${R_uniform.toExponential(4)} \u03A9\uFF08\u8FD9\u4E2A\u5047\u8BBE\u662F\u9519\u7684\uFF09`);
+      console.log(`      \u5B9E\u6D4B/\u5747\u5300 = ${(r.resistanceOhm / R_uniform).toFixed(2)} \u500D`);
+      assertTrue(
+        r.resistanceOhm > R_uniform * 1.5,
+        "\u70B9\u6E90\u6CE8\u5165\u7684\u7535\u963B\u5927\u4E8E\u5747\u5300\u5206\u5E03\u5047\u8BBE\uFF08\u6269\u5C55\u7535\u963B\u6548\u5E94\uFF0C\u9A8C\u8BC1\u8FB9\u754C\u6761\u4EF6\u6B63\u786E\uFF09"
+      );
+      assertTrue(
+        r.resistanceOhm < R_uniform * 10,
+        "\u6269\u5C55\u6548\u5E94\u5728\u5408\u7406\u91CF\u7EA7\uFF08<10\u500D\uFF0C\u6392\u9664\u8FB9\u754C\u6761\u4EF6\u9519\u8BEF\uFF09"
+      );
+    }
+  }
+  console.log("\n[3] \u5F02\u5E38\u60C5\u51B5\u5904\u7406");
+  {
+    const board = makeStraightTraceBoard();
+    const r1 = await solveIRDrop(board, { net: "NOT_EXIST", gridMil: 5 });
+    assertTrue(!r1.ok, "\u4E0D\u5B58\u5728\u7684\u7F51\u7EDC \u2192 \u8FD4\u56DE\u5931\u8D25\u800C\u4E0D\u662F\u5D29\u6E83");
+    console.log(`      \u9519\u8BEF\u4FE1\u606F\uFF1A${r1.error}`);
+    const r2 = await solveIRDrop(board, { net: "3V3", gridMil: 500 });
+    console.log(`      \u7C97\u6805\u683C\u7ED3\u679C\uFF1Aok=${r2.ok}, ${r2.error ?? ""}`);
+    assertTrue(!r2.ok || r2.gridInfo.copperNodes < 50, "\u6805\u683C\u8FC7\u7C97\u65F6\u80FD\u8BC6\u522B\uFF08\u8282\u70B9\u592A\u5C11\uFF09");
+  }
+  console.log("\n[4] \u6805\u683C\u7CBE\u5EA6\u5BF9\u7ED3\u679C\u7684\u5F71\u54CD");
+  {
+    const board = makeStraightTraceBoard(2e3, 100);
+    const results = [];
+    for (const g of [20, 10, 5]) {
+      const r = await solveIRDrop(board, { net: "3V3", gridMil: g, currentA: 0.1 });
+      if (r.ok) {
+        results.push({
+          grid: g,
+          R: r.resistanceOhm,
+          ms: r.solverInfo.solveMs,
+          nodes: r.gridInfo.copperNodes
+        });
+        console.log(
+          `    \u6805\u683C ${String(g).padStart(3)}mil | \u8282\u70B9 ${String(r.gridInfo.copperNodes).padStart(6)} | R=${r.resistanceOhm.toExponential(4)} | ${r.solverInfo.solveMs}ms`
+        );
+      }
+    }
+    assertTrue(results.length === 3, "\u4E09\u6863\u6805\u683C\u90FD\u6C42\u89E3\u6210\u529F");
+    if (results.length >= 2) {
+      const diff = Math.abs(results[results.length - 1].R - results[0].R) / results[0].R;
+      assertTrue(diff < 0.2, `\u6700\u7C97\u4E0E\u6700\u7EC6\u6805\u683C\u7684\u5DEE\u5F02 < 20%\uFF08\u5B9E\u9645 ${(diff * 100).toFixed(1)}%\uFF09`);
+    }
+  }
+  console.log("\n" + "=".repeat(70));
+  console.log(`\u6D4B\u8BD5\u7ED3\u679C\uFF1A${passed} \u901A\u8FC7\uFF0C${failed} \u5931\u8D25`);
+  console.log("=".repeat(70));
+}
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
+if (failed > 0) {
+  process.exit(1);
+}
