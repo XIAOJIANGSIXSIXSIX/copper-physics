@@ -46,12 +46,11 @@ import type {
 	ViaInfo,
 	ViaKind,
 } from './types';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { ringsToPolygons } from './polygon-holes';
 
 /** eprj3 记录：外壳 + 载荷 */
-interface Eprj3Record {
+/** 一条 eprj3 / epru 记录：外壳 + 载荷 */
+export interface Eprj3Record {
 	type: string;
 	id: string;
 	ticket?: number;
@@ -175,26 +174,24 @@ function parseRecord(line: string): Eprj3Record | null {
 	};
 }
 
-/**
- * 解析一个 eprj3 文档文件（.epcb2 等）
- *
- * 一个文件可能含多个 DOCHEAD 段（多文档），这里只取第一个 PCB 段。
- */
-export function parseEprj3Document(filePath: string): {
+export function parseEprj3Text(
+	raw: string,
+	targetDocType = 'PCB',
+	targetIndex = 0,
+): {
 	docType: string;
 	docUuid: string;
 	records: Eprj3Record[];
+	/** 工程里所有文档段的信息（供调用方选） */
+	documents: Array<{ docType: string; docUuid: string }>;
 } {
-	const raw = fs.readFileSync(filePath, 'utf8');
-
 	// 统一换行（官方要求 LF，但读的时候宽容一些）
 	const lines = raw.split(/\r?\n/);
 
-	let docType = '';
-	let docUuid = '';
-	const records: Eprj3Record[] = [];
-	let inTargetDoc = false;
-	let seenAnyDoc = false;
+	const documents: Array<{ docType: string; docUuid: string }> = [];
+	const segments: Array<{ docType: string; docUuid: string; records: Eprj3Record[] }> = [];
+
+	let current: (typeof segments)[number] | null = null;
 
 	for (const line of lines) {
 		const rec = parseRecord(line);
@@ -202,70 +199,51 @@ export function parseEprj3Document(filePath: string): {
 			continue;
 
 		if (rec.type === 'DOCHEAD') {
-			if (seenAnyDoc) {
-				// 已经处理过一段，遇到新 DOCHEAD 就停（只取第一段）
-				break;
-			}
-			seenAnyDoc = true;
-			docType = String(rec.data.docType ?? '');
-			docUuid = String(rec.data.uuid ?? '');
-			// 只要 PCB 或 FOOTPRINT
-			inTargetDoc = docType === 'PCB' || docType === 'FOOTPRINT';
+			// 新文档段开始
+			const dt = String(rec.data.docType ?? '');
+			const du = String(rec.data.uuid ?? '');
+			current = { docType: dt, docUuid: du, records: [] };
+			segments.push(current);
+			documents.push({ docType: dt, docUuid: du });
 			continue;
 		}
 
-		if (inTargetDoc)
-			records.push(rec);
+		if (current)
+			current.records.push(rec);
 	}
 
-	return { docType, docUuid, records };
+	// 挑出目标文档段
+	//
+	// ⚠️ 这里必须支持「多个同类文档」，因为工程里常有
+	//    PCB1 / PCB2 / PCB3 / 3D壳子 等多个 PCB 段。
+	//    早期版本只取第一段，读到的可能是「3D壳子」而不是想要的板。
+	const matching = segments.filter(s => s.docType === targetDocType);
+	const picked = matching[targetIndex];
+
+	if (!picked) {
+		return { docType: '', docUuid: '', records: [], documents };
+	}
+
+	return {
+		docType: picked.docType,
+		docUuid: picked.docUuid,
+		records: picked.records,
+		documents,
+	};
 }
 
 /**
- * 从 eprj3 文件夹工程读出一块板
+ * 从已解析的记录构建板级快照
  *
- * @param projectPath .eprj3 文件夹路径，或直接是某个 .epcb2 文件路径
+ * 这个函数不碰文件系统，所以能被两种输入复用：
+ *   · `readEprj3Project`（文件路径）
+ *   · `snapshotFromEpruText`（EasyEDA 内存里的 .epru 工程文本）
  */
-export function readEprj3Project(projectPath: string): BoardSnapshot {
-	const warnings: string[] = [];
-	const t0 = Date.now();
-
-	let pcbFile = '';
-
-	const stat = fs.statSync(projectPath);
-	if (stat.isFile()) {
-		// 直接给了文件
-		pcbFile = projectPath;
-	}
-	else {
-		// 给了文件夹：找 .epcb2
-		const entries = fs.readdirSync(projectPath, { withFileTypes: true });
-		const candidates = entries
-			.filter(e => e.isFile() && /\.epcb2?$/i.test(e.name))
-			.map(e => path.join(projectPath, e.name));
-
-		if (candidates.length === 0) {
-			throw new Error(
-				`在 ${projectPath} 里找不到 .epcb2 文件。\n`
-				+ `eprj3 是文件夹工程，PCB 文档通常是 *.epcb2。`,
-			);
-		}
-		if (candidates.length > 1) {
-			warnings.push(
-				`找到 ${candidates.length} 个 .epcb2，使用第一个：${path.basename(candidates[0])}`,
-			);
-		}
-		pcbFile = candidates[0];
-	}
-
-	const { docType, docUuid: _docUuid, records } = parseEprj3Document(pcbFile);
-
-	if (records.length === 0) {
-		throw new Error(
-			`${pcbFile} 里没读到有效记录（docType=${docType || '空'}）。`
-			+ `请确认这是 eprj3 格式的 PCB 文档。`,
-		);
-	}
+export function buildSnapshotFromRecords(
+	records: Eprj3Record[],
+	meta: { projectName: string; documentName: string; warnings?: string[] },
+): BoardSnapshot {
+	const warnings = meta.warnings ?? [];
 
 	// ---- 按类型分组 ----
 	const byType = new Map<string, Eprj3Record[]>();
@@ -303,16 +281,10 @@ export function readEprj3Project(projectPath: string): BoardSnapshot {
 	// ---- 器件 ----
 	const components = readComponents(get('COMPONENT'), get('ATTR'), warnings);
 
-	// 解析耗时（诊断用：文件放在网络盘或文件很大时会明显变慢）
-	const elapsedMs = Date.now() - t0;
-	if (elapsedMs > 2000) {
-		warnings.push(`eprj3 解析耗时 ${elapsedMs}ms（文件较大，或工程在网络盘上）`);
-	}
-
 	return {
 		timestamp: Date.now(),
-		projectName: path.basename(path.dirname(pcbFile)) || path.basename(projectPath),
-		documentName: path.basename(pcbFile),
+		projectName: meta.projectName,
+		documentName: meta.documentName,
 		outline,
 		copperLayers,
 		traces,

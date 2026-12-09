@@ -24,7 +24,7 @@ import { extractCopperPolygons, polygonsBounds } from '../core/copper-extract';
 import { computeCurrentDensity, estimateTemperatureRise } from '../core/current';
 import { computeCurrentBudget, formatCurrentBudget } from '../core/current-budget';
 import { isGroundNet, isPowerNet, runDiagnostics } from '../core/diagnostics';
-import { readEprj3Project } from '../core/eprj3';
+import { readEprj3Project } from '../core/eprj3-file';
 import { solveIRDrop } from '../core/ir';
 import { solveMultiLayerIRDrop } from '../core/multi-ir';
 import { deserializeSnapshot, looksLikeSnapshot } from '../core/snapshot-io';

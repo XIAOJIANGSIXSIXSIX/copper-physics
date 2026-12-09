@@ -28,6 +28,7 @@ import {
 	runDiagnostics,
 
 } from './core/diagnostics';
+import { exportTextFile } from './core/export-file';
 import { buildCurrentHeatmapPayload, buildHeatmapPayload } from './core/heatmap';
 import { solveIRDrop } from './core/ir';
 import { solveMultiLayerIRDrop } from './core/multi-ir';
@@ -521,25 +522,13 @@ export async function exportReport(): Promise<void> {
 
 	try {
 		const md = buildMarkdownReport(snapshot, report);
-		const file = new File([md], `copper-physics-${Date.now()}.md`, {
-			type: 'text/markdown',
-		});
-		const docPath = await eda.sys_FileSystem.getDocumentsPath?.();
-		if (!docPath) {
-			eda.sys_Dialog.showInformationMessage('无法确定文档目录', '导出失败');
-			return;
-		}
-		// saveFileToFileSystem 返回 Promise<boolean>，必须 await
-		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
-		if (ok) {
-			eda.sys_Dialog.showInformationMessage(`报告已导出到：\n${docPath}`, '导出成功');
-		}
-		else {
-			eda.sys_Dialog.showInformationMessage(
-				`导出失败（可能已存在同名文件，请重试）`,
-				'导出失败',
-			);
-		}
+		const fname = `copper-physics-${Date.now()}.md`;
+
+		const r = await exportTextFile(md, fname, 'text/markdown', '诊断报告');
+		eda.sys_Dialog.showInformationMessage(
+			r.message,
+			r.method === 'clipboard-fallback' ? '需要手动复制' : '导出成功',
+		);
 	}
 	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
@@ -591,37 +580,21 @@ export async function exportSnapshot(): Promise<void> {
 async function doExportSnapshot(snapshot: BoardSnapshot, compact: boolean): Promise<void> {
 	try {
 		const json = serializeSnapshot(snapshot, { compact });
-		const sizeKB = Math.round(json.length / 1024);
-
 		const name = `copper-physics-snapshot-${Date.now()}.json`;
-		const file = new File([json], name, { type: 'application/json' });
 
-		const docPath = await eda.sys_FileSystem.getDocumentsPath?.();
-		if (!docPath) {
-			eda.sys_Dialog.showInformationMessage('无法确定文档目录', '导出失败');
-			return;
-		}
+		const r = await exportTextFile(json, name, 'application/json', '板级快照');
 
-		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
+		const sizeKB = (json.length / 1024).toFixed(1);
 
-		if (ok) {
-			eda.sys_Dialog.showInformationMessage(
-				`快照已导出（${sizeKB}KB）\n\n`
-				+ `路径：${docPath}\n`
-				+ `文件名：${name}\n\n`
-				+ `用 CLI 分析：\n`
-				+ `  node build/cli.mjs analyze "${docPath}/${name}"\n`
-				+ `  node build/cli.mjs ir "${docPath}/${name}" -n 3V3 -i 0.5\n\n`
-				+ `也可以把这个文件发给别人复现问题。`,
-				'导出成功',
-			);
-		}
-		else {
-			eda.sys_Dialog.showInformationMessage(
-				'导出失败（可能已存在同名文件，请重试）',
-				'导出失败',
-			);
-		}
+		eda.sys_Dialog.showInformationMessage(
+			`${r.message}\n\n`
+			+ `快照大小：${sizeKB}KB\n\n`
+			+ `用 CLI 分析：\n`
+			+ `  node build/cli.mjs analyze <保存路径>/${name}\n`
+			+ `  node build/cli.mjs ir <保存路径>/${name} -n 3V3 -i 0.5\n\n`
+			+ `也可以把文件发给别人复现问题。`,
+			r.method === 'clipboard-fallback' ? '需要手动复制' : '导出成功',
+		);
 	}
 	catch (e) {
 		eda.sys_Dialog.showInformationMessage(`导出失败：${String(e)}`, '错误');
@@ -1468,18 +1441,12 @@ export async function exportIRReport(): Promise<void> {
 
 	try {
 		const md = L.join('\n');
-		const file = new File([md], `ir-drop-${r.net}-${Date.now()}.md`, {
-			type: 'text/markdown',
-		});
-		const docPath = await eda.sys_FileSystem.getDocumentsPath?.();
-		if (!docPath) {
-			eda.sys_Dialog.showInformationMessage('无法确定文档目录', '导出失败');
-			return;
-		}
-		const ok = await eda.sys_FileSystem.saveFileToFileSystem(`${docPath}/`, file);
+		const fname = `ir-drop-${r.net}-${Date.now()}.md`;
+
+		const res = await exportTextFile(md, fname, 'text/markdown', 'IR Drop 报告');
 		eda.sys_Dialog.showInformationMessage(
-			ok ? `报告已导出到：\n${docPath}` : '导出失败（可能已存在同名文件）',
-			ok ? '导出成功' : '导出失败',
+			res.message,
+			res.method === 'clipboard-fallback' ? '需要手动复制' : '导出成功',
 		);
 	}
 	catch (e) {

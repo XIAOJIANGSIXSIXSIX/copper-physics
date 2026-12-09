@@ -29,6 +29,7 @@ if (!existsSync(outDir))
 const suites = [
 	{ name: 'snapshot', desc: '板级快照读取（官方 API 契约）' },
 	{ name: 'snapshot-io', desc: '快照 JSON 序列化（脱离编辑器）' },
+	{ name: 'export-file', desc: '导出降级链（全在线模式）' },
 	{ name: 'async-util', desc: '异步原语（setTimeout 在 EDA 里失效）' },
 	{ name: 'solver', desc: '稀疏求解器 + 物理公式' },
 	{ name: 'solver-deep', desc: '求解器深层验证（与稠密解对比）' },
