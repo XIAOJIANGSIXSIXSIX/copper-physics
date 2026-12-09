@@ -3,7 +3,7 @@
  *
  * ## 这个测试防的是什么
  *
- * 用户反馈菜单 ⑧（导出诊断报告）和 ⑪（导出板级快照）都报
+ * 用户反馈菜单 ⑧（导出 IR Drop 报告）和 ⑪（导出板级快照）都报
  * 「无法确定文档目录」。
  *
  * 实测根因（EDA v4.1.117，全在线模式）：
@@ -13,17 +13,19 @@
  *   getLibrariesPaths() → throw「非全离线客户端环境无法调用本接口」
  *   getProjectsPaths()  → throw「非半、全离线客户端环境无法调用本接口」
  *
- * 原实现是「拼文档目录路径 + saveFileToFileSystem」，在全在线模式下必定失败。
+ * 但继续探测发现 **`saveFileToFileSystem` 在特定目录是可用的**：
  *
- * 修复：改用多级降级的 exportTextFile：
- *   1. saveFile（弹系统保存对话框）—— 首选
- *   2. saveFileToFileSystem（需要已知目录 + 权限）
- *   3. 对话框显示内容让用户手动复制 —— 保证不丢数据
+ *   ✓ C:/Users/<user>/Documents/
+ *   ✓ C:/Users/<user>/Downloads/
+ *   ✓ C:/Users/<user>/AppData/Local/Temp/
+ *   ✓ C:/Windows/Temp/
+ *   ✗ C:/Users/<user>/Desktop/
+ *   ✗ D:/tmp/
  *
- * 这个测试验证降级链的**逻辑正确性**（不依赖真实 EDA 环境）。
+ * 所以修复是「自动探测可写目录」+ 三级降级链。
  */
 
-import { exportTextFile } from '../export-file';
+import { exportTextFile, resetWritableDirCache } from '../export-file';
 
 let passed = 0;
 let failed = 0;
@@ -32,7 +34,8 @@ function assertTrue(cond: boolean, msg: string) {
 	if (cond) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}`);
 	}
@@ -42,7 +45,8 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 	if (a === b) {
 		passed++;
 		console.log(`  ✓ ${msg}`);
-	} else {
+	}
+	else {
 		failed++;
 		console.log(`  ✗ ${msg}  实际 ${JSON.stringify(a)}, 期望 ${JSON.stringify(b)}`);
 	}
@@ -50,8 +54,6 @@ function assertEqual(a: unknown, b: unknown, msg: string) {
 
 /**
  * 造一个假的 eda 环境
- *
- * 每种策略可以单独设成成功或失败，用来测降级链。
  */
 function makeFakeEda(opts: {
 	saveFile?: 'ok' | 'throw';
@@ -94,68 +96,73 @@ async function withFakeEda<T>(fake: any, fn: () => Promise<T>): Promise<T> {
 	const g = globalThis as any;
 	const prev = g.eda;
 	g.eda = fake;
+	resetWritableDirCache();
 	try {
 		return await fn();
 	}
 	finally {
 		g.eda = prev;
+		resetWritableDirCache();
 	}
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log('导出功能回归测试');
 console.log('='.repeat(70));
 
 // ============================================================
-console.log('\n[1] 首选路径：saveFile 成功');
+console.log('\n[1] Node 环境（无 DOM）→ 走 fileSystem 方式');
 {
-	const { fake, calls } = makeFakeEda({ saveFile: 'ok' });
+	const { fake, calls } = makeFakeEda({ saveFile: 'ok', saveFileToFileSystem: 'ok' });
 
 	const r = await withFakeEda(fake, () =>
 		exportTextFile('# 测试报告', 'report.md', 'text/markdown', '诊断报告'));
 
-	assertEqual(r.method, 'saveFile', '★ 用 saveFile');
-	assertTrue(calls.includes('saveFile'), '调用了 saveFile');
-	assertTrue(!calls.includes('getDocumentsPath'), '★ 没有调 getDocumentsPath（避免空路径 bug）');
+	// Node 里 document 是 undefined，所以跳过 saveFile（它会弹对话框但没人点）
+	assertEqual(r.method, 'fileSystem', '★ 无 DOM 时用 fileSystem');
+	assertTrue(calls.includes('saveFileToFileSystem'), '调用了 saveFileToFileSystem');
+	assertTrue(!!r.savedPath, '返回了保存路径');
 	assertTrue(r.message.includes('report.md'), '提示里含文件名');
 }
 
 // ============================================================
-console.log('\n[2] saveFile 失败 → 尝试 saveFileToFileSystem');
+console.log('\n[2] 全在线模式：docPath 为空时仍能靠探测落盘');
 {
 	const { fake, calls } = makeFakeEda({
 		saveFile: 'throw',
 		saveFileToFileSystem: 'ok',
-		docPath: 'D:/Documents',
+		docPath: '', // ★ 全在线模式的真实情况：官方目录为空
 	});
 
 	const r = await withFakeEda(fake, () =>
 		exportTextFile('内容', 'x.md', 'text/markdown', '报告'));
 
-	assertEqual(r.method, 'fileSystem', '★ 降级到 saveFileToFileSystem');
-	assertTrue(calls.includes('saveFile'), '先试了 saveFile');
-	assertTrue(calls.includes('saveFileToFileSystem'), '再试了 saveFileToFileSystem');
+	// ★ 关键：即使 getDocumentsPath() 返回空，也能靠探测找到可写目录
+	assertEqual(r.method, 'fileSystem', '★ 空 docPath 时仍能落盘（靠探测）');
+	assertTrue(calls.includes('getDocumentsPath'), '试过官方文档目录');
+	assertTrue(calls.includes('saveFileToFileSystem'), '用 saveFileToFileSystem 落盘');
+	assertTrue(!!r.savedPath, '返回了实际保存路径');
 }
 
 // ============================================================
-console.log('\n[3] 全在线模式：docPath 为空 → 跳过第二种，直接降级到手动复制');
+console.log('\n[3] 所有目录都不可写 → 降级到手动复制');
 {
 	const { fake, calls } = makeFakeEda({
 		saveFile: 'throw',
-		saveFileToFileSystem: 'ok',
-		docPath: '', // ★ 全在线模式的真实情况
+		saveFileToFileSystem: 'false', // 所有目录都写不进去
+		docPath: '',
 	});
 
 	const r = await withFakeEda(fake, () =>
 		exportTextFile('内容', 'x.md', 'text/markdown', '报告'));
 
-	assertEqual(r.method, 'clipboard-fallback', '★ 空路径时降级到手动复制');
+	assertEqual(r.method, 'clipboard-fallback', '★ 无可写目录时降级到手动复制');
 	assertTrue(calls.includes('showInformationMessage'), '弹出了内容对话框');
 	assertTrue(r.message.includes('手动复制'), '提示里说明要手动复制');
 }
 
 // ============================================================
-console.log('\n[4] 三种方式都失败 → 仍然返回手动复制（不抛异常）');
+console.log('\n[4] 所有方式都抛异常 → 仍然返回手动复制（不抛异常）');
 {
 	const { fake } = makeFakeEda({
 		saveFile: 'throw',
@@ -182,8 +189,8 @@ console.log('\n[5] saveFileToFileSystem 返回 false → 继续降级');
 {
 	const { fake } = makeFakeEda({
 		saveFile: 'throw',
-		saveFileToFileSystem: 'false', // 返回 false 而不是抛异常
-		docPath: 'D:/Documents',
+		saveFileToFileSystem: 'false',
+		docPath: 'C:/Users/test/Documents/',
 	});
 
 	const r = await withFakeEda(fake, () =>
@@ -196,19 +203,14 @@ console.log('\n[5] saveFileToFileSystem 返回 false → 继续降级');
 console.log('\n[6] 大文件降级时不把全文塞进对话框');
 {
 	const bigContent = 'x'.repeat(50000); // 50KB
-	const { fake } = makeFakeEda({ saveFile: 'throw' });
+	const { fake } = makeFakeEda({ saveFile: 'throw', saveFileToFileSystem: 'false' });
 
 	let dialogMsg = '';
-	const fake2 = {
-		...fake,
-		sys_Dialog: {
-			showInformationMessage(msg: string) {
-				dialogMsg = msg;
-			},
-		},
+	fake.sys_Dialog.showInformationMessage = (msg: string) => {
+		dialogMsg = msg;
 	};
 
-	await withFakeEda(fake2, () =>
+	await withFakeEda(fake, () =>
 		exportTextFile(bigContent, 'big.json', 'application/json', '快照'));
 
 	assertTrue(dialogMsg.includes('已截断'), '★ 大文件对话框里标注了截断');
@@ -219,19 +221,14 @@ console.log('\n[6] 大文件降级时不把全文塞进对话框');
 console.log('\n[7] 小文件降级时完整显示');
 {
 	const smallContent = '{"a":1}';
-	const { fake } = makeFakeEda({ saveFile: 'throw' });
+	const { fake } = makeFakeEda({ saveFile: 'throw', saveFileToFileSystem: 'false' });
 
 	let dialogMsg = '';
-	const fake2 = {
-		...fake,
-		sys_Dialog: {
-			showInformationMessage(msg: string) {
-				dialogMsg = msg;
-			},
-		},
+	fake.sys_Dialog.showInformationMessage = (msg: string) => {
+		dialogMsg = msg;
 	};
 
-	await withFakeEda(fake2, () =>
+	await withFakeEda(fake, () =>
 		exportTextFile(smallContent, 'small.json', 'application/json', '快照'));
 
 	assertTrue(dialogMsg.includes('{"a":1}'), '★ 小文件完整显示内容');
@@ -239,7 +236,28 @@ console.log('\n[7] 小文件降级时完整显示');
 }
 
 // ============================================================
-console.log('\n[8] 代码里不再依赖 getDocumentsPath 拼路径');
+console.log('\n[8] 可写目录探测有缓存（不会每次都试写）');
+{
+	const { fake, calls } = makeFakeEda({ saveFileToFileSystem: 'ok', docPath: '' });
+
+	await withFakeEda(fake, async () => {
+		await exportTextFile('a', 'a.md', 'text/markdown', 'A');
+		const firstCount = calls.filter(c => c === 'saveFileToFileSystem').length;
+
+		await exportTextFile('b', 'b.md', 'text/markdown', 'B');
+		const secondCount = calls.filter(c => c === 'saveFileToFileSystem').length;
+
+		console.log(`    第一次 ${firstCount} 次调用，第二次累计 ${secondCount} 次`);
+		// 第二次应该只多 1 次（真正写入），不重复探测
+		assertTrue(
+			secondCount - firstCount <= 1,
+			`★ 第二次没有重复探测（多 ${secondCount - firstCount} 次）`,
+		);
+	});
+}
+
+// ============================================================
+console.log('\n[9] 代码里不再依赖 getDocumentsPath 拼路径');
 {
 	const fs = await import('node:fs');
 	const path = await import('node:path');
@@ -251,12 +269,9 @@ console.log('\n[8] 代码里不再依赖 getDocumentsPath 拼路径');
 	else {
 		const src = fs.readFileSync(srcPath, 'utf8');
 
-		// 应该有 exportTextFile 调用
-		const hasExportFn = src.includes('exportTextFile(');
-		assertTrue(hasExportFn, '★ index.ts 用了 exportTextFile');
+		assertTrue(src.includes('exportTextFile('), '★ index.ts 用了 exportTextFile');
 
 		// 不应该再有「拼 docPath + saveFileToFileSystem」的旧逻辑
-		// （允许出现在注释里，但不允许在代码里）
 		const codeLines = src.split('\n').filter(l => !l.trim().startsWith('//'));
 		const oldPattern = codeLines.some(
 			l => l.includes('saveFileToFileSystem') && l.includes('docPath'),
@@ -265,7 +280,7 @@ console.log('\n[8] 代码里不再依赖 getDocumentsPath 拼路径');
 	}
 }
 
-console.log('\n' + '='.repeat(70));
+console.log(`\n${'='.repeat(70)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(70));
 

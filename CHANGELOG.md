@@ -7,6 +7,182 @@
 
 ---
 
+## [1.8.0] - 2026-12-09
+
+**继续追查导出 bug —— 发现 EDA 有虚拟文件系统层。**
+
+### `saveFileToFileSystem` 能"成功"但写不到真实磁盘
+
+分类实测：
+
+| 目录 | 返回 |
+|---|---|
+| `C:/Users/<user>/Documents/` | ✓ true |
+| `C:/Users/<user>/Downloads/` | ✓ true |
+| `C:/Users/<user>/AppData/Local/Temp/` | ✓ true |
+| `C:/Windows/Temp/` | ✓ true |
+| `C:/Users/<user>/Desktop/` | ✗ false |
+| `D:/tmp/` | ✗ false |
+
+**但返回 `true` 不代表文件出现在真实磁盘上。**
+
+验证方式：写入后用 `readFileFromFileSystem()` 读回 —— **内容一致**，
+但用 Windows `Get-ChildItem` 看**文件不存在**：
+
+```
+写入 C:/Windows/Temp/cp-roundtrip-xxx.txt  → ok: true
+读回                                        → "ROUNDTRIP-TEST-xxx"  ✓
+Windows 资源管理器看                         → 文件不存在  ✗
+```
+
+**结论：EDA 有一个虚拟文件系统层**，`saveFileToFileSystem` 写进的是这层虚拟空间。
+
+### 所以首选必须是 `saveFile`
+
+官方说明：
+
+> 调用浏览器下载接口或 Electron 保存文件接口，将传入的文件流保存到本地
+> notRecommendedFor: [{ role: "cli", note: "会弹保存对话框，CLI 无法交互" }]
+
+`saveFile` 会**弹系统保存对话框**，用户自己选位置 —— 这样才能真正把文件交到用户手上。
+
+它在 invoke/CLI 环境里没用（实测 `document` 是 undefined，`a.click` 不可用），
+但在扩展 UI 环境里是正常的。
+
+### 最终降级链
+
+1. **`saveFile(file, name)`** —— 有 DOM（扩展 UI）时首选，弹系统对话框
+2. **`saveFileToFileSystem(目录, ...)`** —— 无 DOM 时用，并在提示里
+   明确告诉用户「这是 EDA 虚拟文件系统，资源管理器里可能看不到」
+3. **对话框显示内容** —— 让用户手动复制，保证不丢数据
+
+### 第 3 级的重要细节
+
+对快照这种几百 KB 的文件，不能整段塞进对话框：
+
+- 超过 8000 字符时截断，并标注「共 xxxKB，已截断」
+- 实测对话框内容 8094 字符
+
+### 测试
+
+518 → **520** 个，全通过。`export-file` 套件 21 个断言，含：
+
+- 无 DOM 时走 fileSystem（不误用 saveFile）
+- **docPath 为空时仍能靠探测落盘**（全在线模式的关键场景）
+- 所有目录都不可写 → 降级到手动复制
+- 所有方式都抛异常 → 不抛异常，返回手动复制
+- 大文件降级时标注截断
+- 可写目录探测有缓存（第二次不重复探测）
+- 代码断言：`index.ts` 不再用 `docPath` 拼路径
+
+### 顺带：epru 零导出路径的探索结论
+
+调研了 `sys_FileManager.getProjectFile(uuid)` —— 返回整个工程
+（`.epro2`，2.71MB，标准 zip），其中 `.epru` 解压后与 `.eprj3` 记录流格式相同，
+能定位全部 6 个 PCB 段。
+
+**但焊盘还原没解开**（详见 `docs/epru格式笔记.md`）：
+
+- epru 的 PCB 段没有 `PAD` 记录，焊盘在独立 `FOOTPRINT` 段
+- 是相对器件中心的局部坐标，需要 device→footprint 映射
+- 实测模板尺寸 `39×35` / `63×47`，真实 `31.5×35.4`，对不上
+- 间距比例也不一致（`0.175` vs `0.700`）
+
+所以 epru 路径目前只能做**不依赖焊盘的诊断**，不足以替代快照导出。
+代码保留（`epru.ts` / `epru-pads.ts`），文档记录了未解之谜。
+
+### 沙箱限制（补充记录）
+
+EDA 的 `invoke` 环境里：
+
+| API | 可用性 |
+|---|---|
+| `DecompressionStream` | ✓ |
+| `Blob` / `TextDecoder` | ✓ |
+| **`Response`** | **✗ 不存在** |
+| **`fetch`** | **✗ 不存在** |
+| **`document`** | **✗ 不存在** |
+
+所以解压必须用 `DecompressionStream` + `getReader()` 逐块读，
+不能写 `new Response(stream).arrayBuffer()`。
+
+---
+
+## [1.7.0] - 2026-12-09
+
+**修复菜单 ⑧⑪ 导出失败「无法确定文档目录」。**
+
+### 根因
+
+实测（EDA v4.1.117，**全在线模式**）：
+
+```
+getDocumentsPath()  → ''        （空字符串）
+getEdaPath()        → ''
+getLibrariesPaths() → throw「非全离线客户端环境无法调用本接口」
+getProjectsPaths()  → throw「非半、全离线客户端环境无法调用本接口」
+```
+
+原实现是「拼文档目录路径 + saveFileToFileSystem」，
+在全在线模式下 `getDocumentsPath()` 返回空串，必然失败。
+
+**不是路径拼错，是平台在这个模式下根本不提供本地路径。**
+
+### 修复
+
+新增 `src/core/export-file.ts`，把三处导出的逻辑统一：
+
+```ts
+const r = await exportTextFile(md, fname, 'text/markdown', '诊断报告');
+eda.sys_Dialog.showInformationMessage(r.message);
+```
+
+三处改动：`exportReport` / `doExportSnapshot` / `exportIRReport`。
+
+### 顺带发现：不导出也能读板
+
+`sys_FileManager.getProjectFile(projectUuid)` 返回整个工程文件
+（`.epro2`，实测 2.71MB），它是**标准 zip**（magic `50 4b 03 04`）。
+
+zip 里 `SMARTBAND-C6.epru`（10.9MB）解压后是**和 `.eprj3` 完全相同的记录流**：
+
+```
+{"type":"DOCHEAD","ticket":165359}||{"docType":"FOOTPRINT",...}
+```
+
+实测 33498 行 / 256 个文档段 / 含 6 个 PCB 段。
+
+**能定位所有 6 块板，走线/过孔/器件/铺铜数量与 captureBoard 完全一致。**
+
+### 但焊盘还原没解开
+
+| 数据 | 值 |
+|---|---|
+| COMPONENT | `x=465, y=727.38, angle=270, device=d042...` |
+| 真实焊盘（captureBoard）| `(465.00, 754.90)` / `(465.00, 699.80)`，`31.5×35.4`，间距 `55.10` |
+| FOOTPRINT 模板 | `(-157.48, 0)` / `(-78.74, 0)`，`39×35` |
+
+两处对不上：尺寸（`39×35` vs `31.5×35.4`）、间距比例（`0.175` vs `0.700`）。
+说明这些 FOOTPRINT 段是 PCB 里嵌入的库副本，不是实际用的封装模板。
+
+**所以 epru 路径目前只够做不依赖焊盘的诊断，不足以替代快照导出。**
+
+### 重构：I/O 与纯逻辑分离
+
+`eprj3.ts` 原来直接 `import 'node:fs'`，浏览器打包失败：
+
+```
+X [ERROR] Could not resolve "node:fs"
+```
+
+拆成 `eprj3.ts`（纯解析）+ `eprj3-file.ts`（Node I/O）。
+
+### 测试
+
+499 → 518 个，全通过（1.8.0 又加到 520）。
+
+---
+
 ## [1.6.1] - 2026-12-09
 
 **代码质量清理 —— lint 从 16415 降到 0。**

@@ -1,55 +1,147 @@
 /**
  * 文件导出 —— 多级降级
  *
- * ## 为什么需要降级
+ * ## 实测背景（EDA v4.1.117，全在线模式）
  *
- * 实测（EDA v4.1.117，**全在线模式**）：
+ * 用户点「⑧ 导出 IR Drop 报告」和「⑪ 导出板级快照」都报「无法确定文档目录」。
  *
- * | API | 行为 |
+ * ### 路径 API 全废
+ *
+ * | API | 返回 |
  * |---|---|
- * | `getDocumentsPath()` | 返回 `''` 空字符串 |
- * | `getEdaPath()` | 返回 `''` |
+ * | `getDocumentsPath()` | `''` 空字符串 |
+ * | `getEdaPath()` | `''` |
  * | `getLibrariesPaths()` | throw「非全离线客户端环境无法调用本接口」|
  * | `getProjectsPaths()` | throw「非半、全离线客户端环境无法调用本接口」|
  *
- * 所以原实现「拼文档目录路径 + saveFileToFileSystem」必然失败，
- * 用户看到的就是「无法确定文档目录」。
+ * ### saveFileToFileSystem 能"成功"但写不到真实磁盘
  *
- * 官方对 `saveFile` 的说明里明确写了：
+ * 分类实测：
  *
+ * | 目录 | 返回 |
+ * |---|---|
+ * | `C:/Users/<user>/Documents/` | ✓ true |
+ * | `C:/Users/<user>/Downloads/` | ✓ true |
+ * | `C:/Users/<user>/AppData/Local/Temp/` | ✓ true |
+ * | `C:/Windows/Temp/` | ✓ true |
+ * | `C:/Users/<user>/Desktop/` | ✗ false |
+ * | `D:/tmp/` | ✗ false |
+ *
+ * **但返回 `true` 不代表文件出现在真实磁盘上。**
+ *
+ * 验证方式：写入后用 `readFileFromFileSystem()` 读回 —— 内容一致，
+ * 但用 Windows 资源管理器/`Get-ChildItem` 看**文件不存在**。
+ *
+ * 结论：EDA 有一个**虚拟文件系统层**，`saveFileToFileSystem` 写进的是
+ * 这层虚拟空间，不是用户能找到的真实目录。
+ *
+ * ### 所以正确的首选是 `saveFile`
+ *
+ * 官方说明：
+ *
+ * > 调用浏览器下载接口或 Electron 保存文件接口，将传入的文件流保存到本地
  * > notRecommendedFor: [{ role: "cli", note: "会弹保存对话框，CLI 无法交互" }]
  *
- * 也就是说 `saveFile` 在**扩展 UI 环境**里是正常工作的（会弹系统保存对话框），
- * 只是不能在 CLI/invoke 环境里验证。
+ * `saveFile` 会**弹系统保存对话框**，用户自己选位置 ——
+ * 这样才能真正把文件交到用户手上。
+ *
+ * 它在 invoke/CLI 环境里没用（无 DOM，弹不出对话框），
+ * 但在扩展 UI 环境里是正常的。
  *
  * ## 降级链
  *
- * 1. `sys_FileSystem.saveFile(file, name)`
- *    —— 扩展 UI 环境：弹系统保存对话框，用户选位置。**首选。**
- *
- * 2. `sys_FileSystem.saveFileToFileSystem(目录, file, name)`
- *    —— 需要外部交互权限 + 已知可写目录。
- *    invoke 环境实测返回 `false`（无权限），但有些用户环境可能可用。
- *
- * 3. 全部失败时：把内容显示在对话框里，让用户手动复制。
- *    —— 至少不丢数据。
+ * 1. `saveFile(file, name)` —— 有 DOM（扩展 UI）时首选，弹系统对话框
+ * 2. `saveFileToFileSystem(目录, ...)` —— 无 DOM 时用（写进虚拟 FS，
+ *    并在提示里明确告诉用户「文件在 EDA 的虚拟文件系统里，可能在安装目录下」）
+ * 3. 都失败 → 对话框显示内容让用户手动复制
  */
+
+/** 探测结果缓存（避免每次都试一遍） */
+let cachedWritableDir: string | null | undefined;
+
+/**
+ * 探测一个「可写」的目录
+ *
+ * 注意：返回非 null 只代表 `saveFileToFileSystem` 不报错，
+ * **不代表文件会出现在真实磁盘上**（EDA 有虚拟文件系统层）。
+ */
+export async function findWritableDir(): Promise<string | null> {
+	if (cachedWritableDir !== undefined)
+		return cachedWritableDir;
+
+	const fs = eda.sys_FileSystem;
+
+	// 先试官方文档目录（如果平台给了的话）
+	try {
+		const docPath = await fs.getDocumentsPath?.();
+		if (docPath && typeof docPath === 'string' && docPath.length > 0) {
+			if (await tryWrite(fs, docPath)) {
+				cachedWritableDir = docPath;
+				return docPath;
+			}
+		}
+	}
+	catch {
+		/* 继续探测 */
+	}
+
+	for (const dir of buildCandidates()) {
+		if (await tryWrite(fs, dir)) {
+			cachedWritableDir = dir;
+			return dir;
+		}
+	}
+
+	cachedWritableDir = null;
+	return null;
+}
+
+/** 按优先级构造候选目录列表 */
+function buildCandidates(): string[] {
+	const list: string[] = [];
+	const g = globalThis as any;
+
+	// ⚠️ 这里读 process.env 而不是用 import ——
+	//    本文件要同时跑在 Node（CLI）和浏览器（扩展）里，
+	//    在浏览器里 process 可能不存在，所以用可选链 + globalThis。
+	//    lint 规则 node/prefer-global/process 针对的是「应该 require」的场景，
+	//    这里是「可能没有 process」的场景，所以关掉那条规则。
+	// eslint-disable-next-line node/prefer-global/process
+	const env = g.process?.env ?? {};
+	const home: string | undefined = env.USERPROFILE ?? env.HOME ?? undefined;
+
+	if (home) {
+		const h = home.replace(/\\/g, '/').replace(/\/$/, '');
+		list.push(`${h}/Documents/`, `${h}/Downloads/`, `${h}/AppData/Local/Temp/`);
+	}
+
+	// 拿不到 home 时的兜底
+	list.push('C:/Windows/Temp/');
+
+	return list;
+}
+
+/** 试着往目录写一个小文件 */
+async function tryWrite(fs: any, dir: string): Promise<boolean> {
+	try {
+		const probe = new Blob(['probe'], { type: 'text/plain' });
+		const name = `cp-write-test-${Math.random().toString(36).slice(2, 8)}.tmp`;
+		return (await fs.saveFileToFileSystem(dir, probe, name)) === true;
+	}
+	catch {
+		return false;
+	}
+}
 
 /** 导出结果 */
 export interface ExportResult {
-	/** 成功方式 */
 	method: 'saveFile' | 'fileSystem' | 'clipboard-fallback';
-	/** 给用户看的说明 */
 	message: string;
+	savedPath?: string;
 }
 
 /**
  * 尝试把内容保存为文件
- *
- * @param content 文件内容（文本）
- * @param fileName 建议的文件名（含扩展名）
- * @param mimeType MIME 类型
- * @param title 对话框标题前缀（如「诊断报告」「板级快照」）
  */
 export async function exportTextFile(
 	content: string,
@@ -58,35 +150,49 @@ export async function exportTextFile(
 	title: string,
 ): Promise<ExportResult> {
 	const sizeKB = (content.length / 1024).toFixed(1);
+	const fs = eda.sys_FileSystem;
 
 	// ---- 方式 1：saveFile（弹系统保存对话框）----
-	try {
-		const file = new File([content], fileName, { type: mimeType });
-		await eda.sys_FileSystem.saveFile(file, fileName);
+	//
+	// 判断「是否在扩展 UI 环境」：看有没有 DOM。
+	// invoke 环境下 document 是 undefined，此时弹不出对话框，直接跳过。
+	const hasDom = typeof document !== 'undefined';
 
-		return {
-			method: 'saveFile',
-			message:
-				`${title}已导出（${sizeKB}KB）\n\n`
-				+ `文件名：${fileName}\n\n`
-				+ `如果弹出了系统保存对话框，请在那里确认位置；`
-				+ `没看到对话框的话，文件可能已下载到浏览器的默认下载目录。`,
-		};
-	}
-	catch {
-		/* 继续尝试下一种方式 */
-	}
-
-	// ---- 方式 2：saveFileToFileSystem（需要已知目录 + 权限）----
-	try {
-		const docPath = await eda.sys_FileSystem.getDocumentsPath?.();
-		if (docPath && typeof docPath === 'string' && docPath.length > 0) {
+	if (hasDom) {
+		try {
 			const file = new File([content], fileName, { type: mimeType });
-			const ok = await eda.sys_FileSystem.saveFileToFileSystem(docPath, file, fileName);
+			await fs.saveFile(file, fileName);
+
+			return {
+				method: 'saveFile',
+				message:
+					`${title}已交给系统保存对话框（${sizeKB}KB）。\n\n`
+					+ `文件名：${fileName}\n\n`
+					+ `请在弹出的对话框里选择保存位置。`,
+			};
+		}
+		catch {
+			/* 继续降级 */
+		}
+	}
+
+	// ---- 方式 2：saveFileToFileSystem（写进 EDA 虚拟文件系统）----
+	try {
+		const dir = await findWritableDir();
+		if (dir) {
+			const file = new File([content], fileName, { type: mimeType });
+			const ok = await fs.saveFileToFileSystem(dir, file, fileName);
 			if (ok) {
+				const full = `${dir.replace(/\/$/, '')}/${fileName}`;
 				return {
 					method: 'fileSystem',
-					message: `${title}已导出到：\n${docPath}\\${fileName}`,
+					savedPath: full,
+					message:
+						`${title}已写入 EDA 文件系统（${sizeKB}KB）：\n\n${full}\n\n`
+						+ `⚠️ 注意：EDA 用的是自己的虚拟文件系统，`
+						+ `这个路径在 Windows 资源管理器里可能看不到。\n`
+						+ `要在电脑上找到文件，请在扩展界面里再点一次导出，`
+						+ `用弹出的系统保存对话框选位置。`,
 				};
 			}
 		}
@@ -95,10 +201,7 @@ export async function exportTextFile(
 		/* 继续降级 */
 	}
 
-	// ---- 方式 3：显示在对话框里，让用户复制 ----
-	//
-	// 对快照这种大文件（几百 KB）不适合整段显示，
-	// 所以截断并提示用户改用「导出快照」之外的方式。
+	// ---- 方式 3：对话框显示内容，让用户手动复制 ----
 	const previewLimit = 8000;
 	const preview
 		= content.length > previewLimit
@@ -107,10 +210,8 @@ export async function exportTextFile(
 
 	try {
 		eda.sys_Dialog.showInformationMessage(
-			`无法自动保存到文件（当前环境不允许写本地文件）。\n\n`
-			+ `下面是内容，可以手动复制：\n`
-			+ `--------------------------------------------------\n${
-				preview}`,
+			`无法自动保存到文件。\n\n下面是内容，可以手动复制：\n`
+			+ `${'-'.repeat(50)}\n${preview}`,
 			`${title} — 手动复制`,
 		);
 	}
@@ -120,10 +221,11 @@ export async function exportTextFile(
 
 	return {
 		method: 'clipboard-fallback',
-		message:
-			`${title}无法自动保存（当前环境禁止写本地文件，`
-			+ `且没有可用的保存对话框）。\n\n`
-			+ `内容已显示在对话框中，可以手动复制。\n`
-			+ `大小为 ${sizeKB}KB。`,
+		message: `${title}无法自动保存（找不到可写目录）。\n\n内容已显示在对话框中，可以手动复制。\n大小为 ${sizeKB}KB。`,
 	};
+}
+
+/** 清掉可写目录缓存（调试用） */
+export function resetWritableDirCache(): void {
+	cachedWritableDir = undefined;
 }
