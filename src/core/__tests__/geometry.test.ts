@@ -271,6 +271,138 @@ console.log('\n[8] 复杂混合路径（模拟真实铺铜填充）');
 }
 
 // ------------------------------------------------------------
+console.log('\n[链式 ARC] 连续圆弧（起点 = 上一个点）');
+{
+	// 扫码枪 V1.4 铺铜里的真实片段（mil）。
+	// 关键：第一个 ARC 前有 x y 起点，第二个 ARC 直接接在后面
+	// （EasyEDA 的写法，起点是前一段的终点）。
+	//
+	// 旧解析器遇到第二个 ARC 会当未知 token 跳过 → 后面的数字全部错位，
+	// 铺铜 bbox 从 1772 涨到 2343（实测）。
+	const src: any[] = [
+		643.0284,
+		1699.6857,
+		'ARC',
+		44.99984110943279,
+		629.5226979330134,
+		1694.0914769742358,
+		'L',
+		627.8392116216379,
+		1692.4080000000001,
+		607.2835,
+		1692.4080000000001,
+		'ARC',
+		71.06891911281298,
+		593.9461759631918,
+		1682.8824712849873,
+		'ARC',
+		81.86216406206177,
+		559.7562673028774,
+		1681.6558,
+		'L',
+		530.1187,
+		1681.6558,
+		'ARC',
+		45.00000000000037,
+		516.6129604793368,
+		1676.061539520663,
+		'L',
+		487.8394209586741,
+		1647.288,
+	];
+
+	const pts = parsePolygonSource(src, false);
+	console.log(`    解析出 ${pts.length} 个点`);
+
+	// 链式弧的终点必须被采样到
+	assertTrue(
+		pts.some(([x, y]) => Math.abs(x - 559.756) < 0.01 && Math.abs(y - 1681.656) < 0.01),
+		'链式 ARC 终点 (559.756, 1681.656) 被采样',
+	);
+	assertTrue(
+		pts.some(([x, y]) => Math.abs(x - 516.613) < 0.01 && Math.abs(y - 1676.062) < 0.01),
+		'第二个链式 ARC 终点 (516.613, 1676.062) 被采样',
+	);
+
+	const xs = pts.map(p => p[0]);
+	const ys = pts.map(p => p[1]);
+	console.log(`    bbox x ${Math.min(...xs).toFixed(1)}..${Math.max(...xs).toFixed(1)}, y ${Math.min(...ys).toFixed(1)}..${Math.max(...ys).toFixed(1)}`);
+	assertTrue(Math.max(...ys) < 1800, `★ bbox 不越界（maxY=${Math.max(...ys).toFixed(1)} < 1800）`);
+	assertTrue(Math.min(...xs) > 480 && Math.max(...xs) < 660, 'x 范围合理（480~660）');
+}
+
+// ------------------------------------------------------------
+console.log('\n[链式 ARC] 合成用例：两段 90° 弧');
+{
+	// (0,0) → ARC 90° → (100,0) → ARC 90° → (100,100)
+	const src: any[] = [0, 0, 'ARC', 90, 100, 0, 'ARC', 90, 100, 100];
+	const pts = parsePolygonSource(src, false);
+
+	const last = pts[pts.length - 1];
+	assertClose(last[0], 100, 0.01, '最后一个点是第二段弧的终点 x=100');
+	assertClose(last[1], 100, 0.01, '最后一个点是第二段弧的终点 y=100');
+	assertTrue(pts.length > 4, `两段弧展开出 ${pts.length} 个点（>4）`);
+
+	// 第一个弧的终点 (100, 0) 也应在路径中
+	assertTrue(
+		pts.some(([x, y]) => Math.abs(x - 100) < 0.01 && Math.abs(y) < 0.01),
+		'第一段弧的终点 (100, 0) 在路径中',
+	);
+}
+
+// ------------------------------------------------------------
+console.log('\n[链式 ARC] 孤立的 ARC（前面没有点）不应崩溃');
+{
+	const src: any[] = ['ARC', 90, 100, 0];
+	const pts = parsePolygonSource(src, false);
+	assertTrue(Array.isArray(pts), '不抛异常，返回数组');
+	assertTrue(pts.length === 0, '孤立 ARC 不产生点（跳过）');
+}
+
+// ------------------------------------------------------------
+console.log('\n[链式 ARC] 修复后仍能处理普通 x y ARC 形式');
+{
+	const src: any[] = [0, 0, 'ARC', 90, 100, 0, 'L', 100, 100];
+	const pts = parsePolygonSource(src, false);
+	const last = pts[pts.length - 1];
+	assertClose(last[0], 100, 0.01, '普通 x y ARC 形式仍正常（终点 x=100）');
+	assertClose(last[1], 100, 0.01, '普通 x y ARC 形式仍正常（终点 y=100）');
+}
+
+// ------------------------------------------------------------
+console.log('\n[圆弧方向] 正角度 → 弧鼓向正确一侧（曾反了）');
+{
+	// 起点 (0,0) → 90° → 终点 (100,0)。
+	// 半径 R = 100 / (2·sin45°) = 70.71；拱高 = R − 50 = 20.71。
+	//
+	// 旧代码 `side = angle>=0 ? -1 : 1` 把圆心放到了另一侧：
+	//   终点会算成 (0,-100)（不到终点），弧也朝反方向鼓。
+	// 实测扫码枪板 POUR1 ring0 面积：旧 11983.86 vs EDA 基准 13235.19；
+	// 修后 13173.42（差 0.48%，圆弧采样误差）。
+	const src: any[] = [0, 0, 'ARC', 90, 100, 0];
+	const pts = parsePolygonSource(src, false, 16);
+
+	const last = pts[pts.length - 1];
+	assertClose(last[0], 100, 0.5, '★ 终点 X=100（旧代码会到 0）');
+	assertClose(last[1], 0, 0.5, '★ 终点 Y=0（旧代码会到 -100）');
+
+	const minY = Math.min(...pts.map(p => p[1]));
+	assertClose(minY, -20.71, 1, '★ 拱高 20.71（弧朝 -Y 侧鼓出）');
+
+	// 闭合形状（弧 + 弦）面积应≈ 扇形 − 三角形 = R²(θ−sinθ)/2 ≈ 1427
+	const poly = [...pts, [0, 0]];
+	const a = polygonArea(poly);
+	console.log(`    弧+弦 面积 ≈ ${a.toFixed(1)}（理论 1427.0）`);
+	assertTrue(a > 1350 && a < 1500, `★ 弓形面积在 1350~1500（${a.toFixed(0)}）`);
+
+	// 负角度：对称，弧应朝 +Y 侧鼓
+	const pts2 = parsePolygonSource([0, 0, 'ARC', -90, 100, 0], false, 16);
+	const maxY = Math.max(...pts2.map(p => p[1]));
+	assertClose(maxY, 20.71, 1, '负角度弧朝 +Y 侧鼓（拱高 20.71）');
+	assertClose(pts2[pts2.length - 1][0], 100, 0.5, '负角度终点 X=100');
+}
+
+// ------------------------------------------------------------
 console.log(`\n${'='.repeat(66)}`);
 console.log(`测试结果：${passed} 通过，${failed} 失败`);
 console.log('='.repeat(66));

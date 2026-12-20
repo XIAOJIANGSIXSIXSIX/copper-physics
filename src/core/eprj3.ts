@@ -467,6 +467,20 @@ function parseSourceArray(source: any[]): number[][] {
 	while (i < source.length && guard++ < MAX) {
 		const tok = source[i];
 
+		// 链式圆弧：`ARC angle endX endY`（起点 = 上一个点，不再重复写 x y）
+		//
+		// EasyEDA 的铺铜 source 里连续圆弧会这样写：
+		//   ... 607.28 1692.41 ARC 71.07 593.95 1682.88 ARC 81.86 559.76 1681.66 ...
+		// 之前没处理这个分支，第二个 ARC 被当未知 token 跳过，后面的数字错位。
+		if (tok === 'ARC' || tok === 'CARC') {
+			const ex = Number(source[i + 2]);
+			const ey = Number(source[i + 3]);
+			if (Number.isFinite(ex) && Number.isFinite(ey))
+				pts.push([ex, ey]);
+			i += 4;
+			continue;
+		}
+
 		if (tok === 'R') {
 			const x = Number(source[i + 1]);
 			const y = Number(source[i + 2]);

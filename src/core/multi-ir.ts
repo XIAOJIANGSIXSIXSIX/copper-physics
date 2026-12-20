@@ -313,6 +313,29 @@ export async function solveMultiLayerIRDrop(
 
 	const builder = new LaplacianBuilder(totalNodes);
 
+	// 连通性并查集（同 ir.ts 的 checkConnectivity 思路）
+	//
+	// ⚠️ 为什么必须做：源汇不连通时矩阵奇异，PCG 跑满 30000 次迭代后会返回
+	//    天文数字（扫码枪 V1.4 的 +3V3：残差 3.03e18，压降 1.1e31 mV）。
+	//    这不是"压降大"，是几何断路 —— 必须明确报错，不能把建模失败伪装成物理结论。
+	const connParent = new Int32Array(totalNodes);
+	for (let i = 0; i < totalNodes; i++) connParent[i] = i;
+	const connFind = (x: number): number => {
+		let r = x;
+		while (connParent[r] !== r) {
+			connParent[r] = connParent[connParent[r]];
+			r = connParent[r];
+		}
+		return r;
+	};
+	const connUnion = (a: number, b: number): void => {
+		const ra = connFind(a);
+		const rb = connFind(b);
+		if (ra !== rb)
+			connParent[ra] = rb;
+	};
+	const connHasEdge = new Uint8Array(totalNodes);
+
 	for (const layerId of activeLayers) {
 		const grid = grids.get(layerId)!;
 		const off = layerOffset.get(layerId)!;
@@ -320,6 +343,9 @@ export async function solveMultiLayerIRDrop(
 
 		for (const [i, j, g] of edges) {
 			builder.addResistor(off + i, off + j, 1 / g);
+			connUnion(off + i, off + j);
+			connHasEdge[off + i] = 1;
+			connHasEdge[off + j] = 1;
 		}
 	}
 
@@ -377,6 +403,9 @@ export async function solveMultiLayerIRDrop(
 
 			if (Number.isFinite(rVia) && rVia > 0) {
 				builder.addResistor(globalIdx(la, localA), globalIdx(lb, localB), rVia);
+				connUnion(globalIdx(la, localA), globalIdx(lb, localB));
+				connHasEdge[globalIdx(la, localA)] = 1;
+				connHasEdge[globalIdx(lb, localB)] = 1;
 				viaCount++;
 			}
 		}
@@ -392,7 +421,12 @@ export async function solveMultiLayerIRDrop(
 	// ---- 6. 源/汇 ----
 	await progress('设置边界条件', 65);
 
-	// 复用 ir.ts 的自动选点逻辑：源离板中心最远，汇离源最远
+	// 自动选源/汇（沿用旧逻辑：源=离板中心最远，汇=离源最远）
+	//
+	// ⚠️ 试过改用 ir.ts 的 autoPickEndpoints（连接器→电源IC→最大焊盘）：
+	//    在 SMARTBAND 上选出 J3.1→U6.9，多层网格里源节点落在不同连通块 → 反而失败。
+	//    多层网格的连通性受栅格采样影响（13 个铜块），选点逻辑不是根因。
+	//    这里先保留旧逻辑；源汇不连通时下面的前置检查会明确报错。
 	const pads = snapshot.pads.filter(p => p.net === options.net);
 	if (pads.length < 2)
 		return fail(`网络 ${options.net} 焊盘少于 2 个`);
@@ -472,6 +506,34 @@ export async function solveMultiLayerIRDrop(
 		&& srcNodes[0] === sinkNodes[0]
 	) {
 		return fail('源和汇映射到了同一个节点（焊盘太近？）');
+	}
+
+	// ---- 6.5 连通性前置检查（关键）----
+	//
+	// 判定：每个源节点所在的连通块里，至少要有一个汇节点（接地）。
+	// 否则那块没有接地 → 矩阵奇异 → PCG 跑满 30000 次后返回天文数字
+	// （扫码枪 V1.4 的 +3V3：残差 3.03e18，压降 1.1e31 mV）。
+	//
+	// ⚠️ 不能简单比 srcNodes[0] 和 sinkNodes[0]：多层下同一个焊盘会映射到
+	//    多个层的节点，可能落在不同连通块里。
+	const sinkRoots = new Set(sinkNodes.map(n => connFind(n)));
+	const ungrounded = srcNodes.filter(n => !sinkRoots.has(connFind(n)));
+	if (ungrounded.length > 0) {
+		const roots = new Set<number>();
+		for (let i = 0; i < totalNodes; i++) {
+			if (connHasEdge[i])
+				roots.add(connFind(i));
+		}
+		return fail(
+			`源与汇不连通 —— 网络 ${options.net} 在多层上被割裂成 ${Math.max(1, roots.size)} 个铜块`
+			+ `（${ungrounded.length}/${srcNodes.length} 个源节点找不到接地的汇节点）。\n\n`
+			+ `这不是"压降大"，是几何上断路。常见原因：\n`
+			+ `  · 某层的走线/铺铜被切断，且没有过孔把它连到其它层\n`
+			+ `  · 源或汇焊盘落在孤立的小铜岛上\n`
+			+ `  · 过孔/通孔焊盘处没有铜相连（铜提取漏了某类图元）\n\n`
+			+ `建议：先用 --layers 只算源汇所在的那一层（单层 ir 有更细的选点逻辑）；`
+			+ `或看「① 扫描当前板」的 net-fragmented（注意有铺铜的网络目前会跳过）。`,
+		);
 	}
 
 	// ---- 7. 求解 ----

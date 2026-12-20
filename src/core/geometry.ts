@@ -100,8 +100,12 @@ export function parsePolygonSource(
 
 		const h = Math.sqrt(Math.max(0, R * R - (chord / 2) * (chord / 2)));
 
-		// SVG 里正角度是顺时针，圆心在弦方向右侧 → 用 -1
-		const side = angleDeg >= 0 ? -1 : 1;
+		// 圆心在弦的哪一侧：正角度 → +1（左侧），负角度 → -1
+		//
+		// ⚠️ 这个符号曾经是反的（angle>=0 ? -1 : 1），导致圆弧朝内凹：
+		//    实测扫码枪板 POUR1 的 ring0 面积 11983.86（错） vs EDA 基准 13235.19；
+		//    翻转后面积对上。180° 的弧看不出差别（对称），所以旧测试没抓到。
+		const side = angleDeg >= 0 ? 1 : -1;
 		const cx = mx + nx * h * side;
 		const cy = my + ny * h * side;
 
@@ -120,8 +124,38 @@ export function parsePolygonSource(
 	let i = 0;
 	const isNum = (v: SourceToken): boolean => typeof v === 'number' && Number.isFinite(v);
 
+	// 当前点的「原始坐标」（未翻 Y）。
+	// 用来支持【链式圆弧】：`ARC angle endX endY` 直接接在上一个点后面，
+	// 起点 = 上一个点（不需要再写一遍 x y）。
+	let lastRaw: [number, number] | null = null;
+
 	while (i < source.length) {
 		const tok = source[i];
+
+		// ---- 模式 ⑥：链式圆弧 ARC angle endX endY（起点 = 上一个点）----
+		//
+		// EasyEDA 的铺铜 source 里，连续圆弧会写成：
+		//   ... 607.28 1692.41 ARC 71.07 593.95 1682.88 ARC 81.86 559.76 1681.66 L 530.12 ...
+		// 即第一个 ARC 前有 x y 起点，第二个 ARC 直接接在后面（起点是前一段的终点）。
+		//
+		// 之前没有这个分支：遇到单独的 'ARC' 会当未知 token 跳过，后面的数字错位，
+		// 多边形严重失真（实测扫码枪板铺铜 bbox 的 Y 从 1772 涨到 2343）。
+		if (tok === 'ARC' || tok === 'CARC') {
+			const angle = Number(source[i + 1]);
+			const ex = Number(source[i + 2]);
+			const ey = Number(source[i + 3]);
+
+			if (Number.isFinite(angle) && Number.isFinite(ex) && Number.isFinite(ey) && lastRaw) {
+				emitArc(lastRaw[0], lastRaw[1], ex, ey, angle);
+				lastRaw = [ex, ey];
+				i += 4;
+				continue;
+			}
+
+			// 没有上一个点（数据残缺）：整条 ARC 记录跳过（4 个 token），保持对齐
+			i += 4;
+			continue;
+		}
 
 		// ---- 模式 ④：矩形 R x y width height rot round ----
 		if (tok === 'R') {
@@ -147,6 +181,8 @@ export function parsePolygonSource(
 				] as Array<[number, number]>) {
 					pts.push([x + lx * cos - ly * sin, conv(y + lx * sin + ly * cos)]);
 				}
+				// 最后一点（[0, hgt]）作为当前点
+				lastRaw = [x + (0 * cos - hgt * sin), y + (0 * sin + hgt * cos)];
 			}
 			i += 7;
 			continue;
@@ -159,10 +195,15 @@ export function parsePolygonSource(
 			const r = Number(source[i + 3]);
 			if (Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(r) && r > 0) {
 				const segs = Math.max(16, arcSegmentsPer90 * 4);
+				let lastX = cx;
+				let lastY = cy;
 				for (let s = 0; s < segs; s++) {
 					const a = (2 * Math.PI * s) / segs;
-					pts.push([cx + r * Math.cos(a), conv(cy + r * Math.sin(a))]);
+					lastX = cx + r * Math.cos(a);
+					lastY = cy + r * Math.sin(a);
+					pts.push([lastX, conv(lastY)]);
 				}
+				lastRaw = [lastX, lastY];
 			}
 			i += 4;
 			continue;
@@ -198,11 +239,13 @@ export function parsePolygonSource(
 						pts.push([x, startY]);
 					}
 					emitArc(x, y, ex, ey, angle);
+					lastRaw = [ex, ey];
 					i += 6;
 				}
 				else {
 					// 数据不完整，只记起点
 					pts.push([x, conv(y)]);
+					lastRaw = [x, y];
 					i += 3;
 				}
 				continue;
@@ -211,12 +254,14 @@ export function parsePolygonSource(
 			if (next === 'L') {
 				// 起点，后面跟隐式连续点
 				pts.push([x, conv(y)]);
+				lastRaw = [x, y];
 				i += 3;
 				continue;
 			}
 
 			// 隐式连续点（L 模式下的一串 x y）
 			pts.push([x, conv(y)]);
+			lastRaw = [x, y];
 			i += 2;
 			continue;
 		}

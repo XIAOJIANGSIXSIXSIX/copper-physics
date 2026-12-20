@@ -475,6 +475,24 @@ async function main(): Promise<void> {
 		}
 	}
 
+	// ============================================================
+	// 连通性前置检查：源汇不连通 → 明确报错，不返回天文数字
+	// ============================================================
+	console.log('\n[连通性检查] 多层网格上源汇不连通 → 明确失败');
+	{
+		const board = makeSingleLayerBoard();
+		// 把铜带从中间切断（900..1100 没有铜）
+		board.traces = [
+			{ ...board.traces[0], id: 'tr-a', x1: 0, y1: 50, x2: 900, y2: 50 },
+			{ ...board.traces[0], id: 'tr-b', x1: 1100, y1: 50, x2: 2000, y2: 50 },
+		];
+		const r = await solveMultiLayerIRDrop(board, { net: '3V3', gridMil: 7.87, currentA: 0.1 });
+		console.log(`    ok=${r.ok}  error=${(r.error ?? '').split('\n')[0]}`);
+		assertTrue(!r.ok, '★ 不连通 → 返回失败（不是天文数字）');
+		assertTrue(!!r.error && r.error.includes('不连通'), '错误信息明确说「不连通」');
+		assertTrue(Number.isNaN(r.maxDropV), '不返回假的压降数值（NaN）');
+	}
+
 	console.log(`\n${'='.repeat(70)}`);
 	console.log(`测试结果：${passed} 通过，${failed} 失败`);
 	console.log('='.repeat(70));

@@ -181,6 +181,14 @@ console.log('\n[0] 辅助函数');
 	assertTrue(!isPowerNet('I2C_SDA'), 'I2C_SDA 不是电源');
 	assertTrue(!isPowerNet('USB_DP'), 'USB_DP 不是电源');
 
+	// 扫码枪 V1.4 实测踩到的命名（v1.9.0）
+	assertTrue(isPowerNet('+3V3'), '★ +3V3（带 + 前缀）识别为电源');
+	assertTrue(isPowerNet('VSYS'), '★ VSYS 识别为电源');
+	assertTrue(isPowerNet('VCC_IO'), 'VCC_IO 识别为电源');
+	assertTrue(isPowerNet('VDD_1V2'), 'VDD_1V2 识别为电源');
+	assertTrue(isPowerNet('+5V'), '+5V 识别为电源');
+	assertTrue(!isPowerNet('AUD_P'), 'AUD_P 不是电源（不能因为带 P 就误判）');
+
 	// 地网络识别
 	assertTrue(isGroundNet('GND'), 'GND 是地');
 	assertTrue(isGroundNet('AGND'), 'AGND 是地');
@@ -370,6 +378,40 @@ console.log('\n[5] net-fragmented（网络割裂）');
 	board3.pours = [pour('pour1', 'GND', 1, true)];
 	const r3 = checkNetConnectivity(board3);
 	assertTrue(!r3.find(f => f.targets.includes('GND')), '有铺铜时不做严格判定（避免误报）');
+
+	// --- T 接：走线端点落在另一条走线的中间（扫码枪 VSYS 的真实接法）---
+	const board4 = emptyBoard();
+	board4.pads = [
+		pad('p1', 'VBAT', 100, 100, 'U1', '1'),
+		pad('p2', 'VBAT', 500, 100, 'U1', '2'),
+	];
+	board4.traces = [
+		trace('t1', 'VBAT', 100, 100, 299, 100), // 端点差 1mil，落在竖线上
+		trace('t2', 'VBAT', 300, 0, 300, 200),
+		trace('t3', 'VBAT', 300, 100, 500, 100),
+	];
+	const r4 = checkNetConnectivity(board4);
+	assertTrue(!r4.find(f => f.targets.includes('VBAT')), '★ T 接（端点落在另一条走线中间）→ 不误报割裂');
+
+	// --- 端点落在焊盘铜皮内（不要求等于焊盘中心）---
+	const board5 = emptyBoard();
+	board5.pads = [
+		pad('p1', 'VBAT', 100, 100, 'U1', '1'), // 30×30 → x 85..115
+		pad('p2', 'VBAT', 500, 100, 'U1', '2'),
+	];
+	board5.traces = [trace('t1', 'VBAT', 110, 100, 500, 100)]; // 起点在 p1 铜皮内（离中心 10mil）
+	const r5 = checkNetConnectivity(board5);
+	assertTrue(!r5.find(f => f.targets.includes('VBAT')), '★ 走线端点落在焊盘铜皮内（非中心）→ 不误报割裂');
+
+	// --- 真正断开仍然要报 ---
+	const board6 = emptyBoard();
+	board6.pads = [
+		pad('p1', 'VBAT', 100, 100, 'U1', '1'),
+		pad('p2', 'VBAT', 500, 100, 'U1', '2'),
+	];
+	board6.traces = [trace('t1', 'VBAT', 100, 100, 400, 100)]; // 没连到 p2
+	const r6 = checkNetConnectivity(board6);
+	assertTrue(!!r6.find(f => f.targets.includes('VBAT')), '真断开的网络仍然报错');
 }
 
 // ============================================================

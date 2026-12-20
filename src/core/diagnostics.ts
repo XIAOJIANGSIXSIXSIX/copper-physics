@@ -49,24 +49,35 @@ export interface DiagnosticReport {
 
 /** 电源网络的识别关键词（网络名匹配） */
 const POWER_NET_PATTERNS = [
-	/^3V3$/i,
-	/^3\.3V/i,
+	/^\+?3V3$/i,
+	/^\+?3\.3V/i,
 	/^VCC$/i,
+	/^VCC[_-]/i,
 	/^VDD$/i,
-	/^VBAT$/i,
-	/^VBUS$/i,
+	/^VDD[_-]/i,
+	/^VBAT/i,
+	/^VBUS/i,
+	/^VSYS/i,
 	/^VIN/i,
-	/^5V/i,
-	/^1V8/i,
-	/^1\.8V/i,
-	/^2V8/i,
+	/^\+?5V/i,
+	/^\+?1V8/i,
+	/^\+?1\.8V/i,
+	/^\+?2V8/i,
 	/^VLED/i,
 	/^LCD_VCC$/i,
 	/^AVDD/i,
 	/^DVDD/i,
 ];
 
-/** 判断是否电源网络 */
+/**
+ * 判断是否电源网络
+ *
+ * 兼容性说明（扫码枪 V1.4 实测踩到）：
+ *   · `+3V3` —— 前缀 '+' 很常见（嘉立创 EDA / KiCad 习惯），旧正则 `^3V3$` 不认
+ *   · `VSYS` —— 系统电源（电池/适配器合流后），旧列表没有
+ *   · `VCC_IO` / `VDD_1V2` 这类带后缀的
+ * 这些不认会导致「去耦电容检查 / 电源未铺铜 / 电流预算」整块漏掉。
+ */
 export function isPowerNet(net: string): boolean {
 	if (!net)
 		return false;
@@ -408,13 +419,28 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 			x2?: number;
 			y2?: number;
 			layerId: number;
+			/** 宽度（走线线宽 / 焊盘宽 / 过孔外径） */
+			w?: number;
+			/** 高度（焊盘高） */
+			h?: number;
+			/** 旋转角（焊盘） */
+			rot?: number;
 		}
 		const nodes: Node[] = [];
 
 		for (const p of s.pads) {
 			if (p.net !== net)
 				continue;
-			nodes.push({ kind: 'pad', key: `pad:${p.id}`, x: p.x, y: p.y, layerId: p.layerId });
+			nodes.push({
+				kind: 'pad',
+				key: `pad:${p.id}`,
+				x: p.x,
+				y: p.y,
+				layerId: p.layerId,
+				w: p.widthMil,
+				h: p.heightMil,
+				rot: p.rotation,
+			});
 		}
 		for (const t of s.traces) {
 			if (t.net !== net)
@@ -427,12 +453,13 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 				x2: t.x2,
 				y2: t.y2,
 				layerId: t.layerId,
+				w: t.widthMil,
 			});
 		}
 		for (const v of s.vias) {
 			if (v.net !== net)
 				continue;
-			nodes.push({ kind: 'via', key: `via:${v.id}`, x: v.x, y: v.y, layerId: -1 });
+			nodes.push({ kind: 'via', key: `via:${v.id}`, x: v.x, y: v.y, layerId: -1, w: v.diameterMil });
 		}
 
 		const hasPouredPlane = s.pours.some(p => p.net === net && p.hasFill);
@@ -469,6 +496,42 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 		const samePoint = (ax: number, ay: number, bx: number, by: number) =>
 			Math.round(Math.abs(ax - bx) / Q) <= 1 && Math.round(Math.abs(ay - by) / Q) <= 1;
 
+		/**
+		 * 点到线段的距离
+		 *
+		 * 用于「T 接 / 十字接」：一条走线的端点落在另一条走线的中间（不一定是端点）。
+		 * 扫码枪 V1.4 的 VSYS 就是这样接的（(1728.6,660) 落在竖线 (1730,614.4)→(1730,680) 上），
+		 * 旧逻辑只比端点 → 误报「VSYS 被分割成 2 个不连通的铜块」。
+		 */
+		const distToSeg = (
+			px: number,
+			py: number,
+			ax: number,
+			ay: number,
+			bx: number,
+			by: number,
+		): number => {
+			const dx = bx - ax;
+			const dy = by - ay;
+			const len2 = dx * dx + dy * dy;
+			if (len2 < 1e-9)
+				return Math.hypot(px - ax, py - ay);
+			let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+			t = Math.max(0, Math.min(1, t));
+			return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+		};
+
+		/** 点是否落在焊盘矩形内（考虑旋转，外加 extra 容差） */
+		const pointInPad = (px: number, py: number, pad: Node, extra: number): boolean => {
+			const rad = -((pad.rot ?? 0) * Math.PI) / 180;
+			const dx = px - pad.x;
+			const dy = py - pad.y;
+			const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+			const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+			return Math.abs(lx) <= (pad.w ?? 0) / 2 + extra + 0.5
+				&& Math.abs(ly) <= (pad.h ?? 0) / 2 + extra + 0.5;
+		};
+
 		// 暴力连边（电源网络对象数通常 < 200，O(n²) 可接受）
 		for (let i = 0; i < nodes.length; i++) {
 			for (let j = i + 1; j < nodes.length; j++) {
@@ -482,23 +545,32 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 					const other = a.kind === 'via' ? b : a;
 					// 过孔连到焊盘中心 / 走线端点
 					if (other.kind === 'pad') {
-						connected = samePoint(via.x, via.y, other.x, other.y);
+						connected = samePoint(via.x, via.y, other.x, other.y)
+							|| pointInPad(via.x, via.y, other, (via.w ?? 0) / 2);
 					}
 					else if (other.kind === 'trace') {
 						connected
 							= samePoint(via.x, via.y, other.x, other.y)
-								|| samePoint(via.x, via.y, other.x2!, other.y2!);
+								|| samePoint(via.x, via.y, other.x2!, other.y2!)
+								|| distToSeg(via.x, via.y, other.x, other.y, other.x2!, other.y2!)
+								<= Math.max(1, (other.w ?? 0) / 2);
 					}
 				}
 				else if (a.layerId === b.layerId) {
 					// 同层：走线端点对焊盘中心 / 走线端点
 					if (a.kind === 'trace' && b.kind === 'pad') {
 						connected
-							= samePoint(a.x, a.y, b.x, b.y) || samePoint(a.x2!, a.y2!, b.x, b.y);
+							= samePoint(a.x, a.y, b.x, b.y)
+								|| samePoint(a.x2!, a.y2!, b.x, b.y)
+								|| pointInPad(a.x, a.y, b, (a.w ?? 0) / 2)
+								|| pointInPad(a.x2!, a.y2!, b, (a.w ?? 0) / 2);
 					}
 					else if (a.kind === 'pad' && b.kind === 'trace') {
 						connected
-							= samePoint(b.x, b.y, a.x, a.y) || samePoint(b.x2!, b.y2!, a.x, a.y);
+							= samePoint(b.x, b.y, a.x, a.y)
+								|| samePoint(b.x2!, b.y2!, a.x, a.y)
+								|| pointInPad(b.x, b.y, a, (b.w ?? 0) / 2)
+								|| pointInPad(b.x2!, b.y2!, a, (b.w ?? 0) / 2);
 					}
 					else if (a.kind === 'trace' && b.kind === 'trace') {
 						connected
@@ -506,6 +578,15 @@ export function checkNetConnectivity(s: BoardSnapshot): Finding[] {
 								|| samePoint(a.x, a.y, b.x2!, b.y2!)
 								|| samePoint(a.x2!, a.y2!, b.x, b.y)
 								|| samePoint(a.x2!, a.y2!, b.x2!, b.y2!);
+						if (!connected) {
+							// T 接 / 十字接：端点落在另一条走线的中间（线宽以内算连通）
+							const tol = Math.max(1, ((a.w ?? 0) + (b.w ?? 0)) / 2);
+							connected
+								= distToSeg(a.x, a.y, b.x, b.y, b.x2!, b.y2!) <= tol
+									|| distToSeg(a.x2!, a.y2!, b.x, b.y, b.x2!, b.y2!) <= tol
+									|| distToSeg(b.x, b.y, a.x, a.y, a.x2!, a.y2!) <= tol
+									|| distToSeg(b.x2!, b.y2!, a.x, a.y, a.x2!, a.y2!) <= tol;
+						}
 					}
 				}
 

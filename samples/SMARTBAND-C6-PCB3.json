@@ -1,19 +1,19 @@
 {
   "_format": "copper-physics-snapshot",
   "_version": 1,
-  "_exportedAt": "2026-12-09T01:05:00Z",
+  "_exportedAt": "2026-12-20T15:24:21.256Z",
   "_exportedBy": "copper-physics",
   "board": {
-    "timestamp": 1796748917266,
+    "timestamp": 1797780236733,
     "projectName": "SMARTBAND-C6",
-    "documentName": "PCB3",
+    "documentName": "",
     "outline": {
       "points": [],
       "bbox": {
-        "minX": -47.99939053459071,
-        "minY": -47.99939053459071,
-        "maxX": 1847.9993905345905,
-        "maxY": 1847.9993905345905
+        "minX": 0,
+        "minY": 0,
+        "maxX": 0,
+        "maxY": 0
       }
     },
     "copperLayers": [
@@ -23,8 +23,8 @@
         "zIndex": 1000,
         "thicknessMil": 1.379,
         "dielectricBelowMil": 0,
-        "permittivity": 4.4,
-        "lossTangent": 0.02,
+        "permittivity": 4.5,
+        "lossTangent": 0,
         "material": "FR4"
       },
       {
@@ -32,9 +32,9 @@
         "name": "Inner1",
         "zIndex": 1001,
         "thicknessMil": 1.37795,
-        "dielectricBelowMil": 0,
-        "permittivity": 4.4,
-        "lossTangent": 0.02,
+        "dielectricBelowMil": 59.449,
+        "permittivity": 4.5,
+        "lossTangent": 0,
         "material": "FR4"
       },
       {
@@ -42,39 +42,39 @@
         "name": "Inner2",
         "zIndex": 1003,
         "thicknessMil": 1.37795,
-        "dielectricBelowMil": 0,
-        "permittivity": 4.4,
-        "lossTangent": 0.02,
-        "material": "FR4"
+        "dielectricBelowMil": 0.46528272727272724,
+        "permittivity": 4.5,
+        "lossTangent": 0,
+        "material": "PP"
       },
       {
         "id": 17,
         "name": "Inner3",
         "zIndex": 1005,
         "thicknessMil": 1.37795,
-        "dielectricBelowMil": 0,
-        "permittivity": 4.4,
-        "lossTangent": 0.02,
-        "material": "FR4"
+        "dielectricBelowMil": 0.46528272727272724,
+        "permittivity": 4.5,
+        "lossTangent": 0,
+        "material": "PP"
       },
       {
         "id": 18,
         "name": "Inner4",
         "zIndex": 1007,
         "thicknessMil": 1.37795,
-        "dielectricBelowMil": 0,
-        "permittivity": 4.4,
-        "lossTangent": 0.02,
-        "material": "FR4"
+        "dielectricBelowMil": 0.46528272727272724,
+        "permittivity": 4.5,
+        "lossTangent": 0,
+        "material": "PP"
       },
       {
         "id": 2,
         "name": "Bottom Layer",
         "zIndex": 9000,
         "thicknessMil": 1.3779999999999997,
-        "dielectricBelowMil": 0,
-        "permittivity": 4.4,
-        "lossTangent": 0.02,
+        "dielectricBelowMil": 0.46528272727272724,
+        "permittivity": 0,
+        "lossTangent": 0,
         "material": "FR4"
       }
     ],
@@ -6643,6 +6643,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6655,6 +6656,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6667,6 +6669,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6679,6 +6682,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6691,6 +6695,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6703,6 +6708,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6715,6 +6721,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6727,6 +6734,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6739,6 +6747,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6751,6 +6760,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6763,6 +6773,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6775,6 +6786,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6787,6 +6799,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6799,6 +6812,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6811,6 +6825,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6823,6 +6838,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6835,6 +6851,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6847,6 +6864,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6859,6 +6877,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6871,6 +6890,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6883,6 +6903,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6895,6 +6916,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6907,6 +6929,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6919,6 +6942,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6931,6 +6955,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6943,6 +6968,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6955,6 +6981,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6967,6 +6994,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6979,6 +7007,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -6991,6 +7020,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7003,6 +7033,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7015,6 +7046,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7027,6 +7059,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7039,6 +7072,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7051,6 +7085,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7063,6 +7098,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7075,6 +7111,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7087,6 +7124,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7099,6 +7137,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7111,6 +7150,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7123,6 +7163,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7135,6 +7176,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7147,6 +7189,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7159,6 +7202,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7171,6 +7215,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7183,6 +7228,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7195,6 +7241,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7207,6 +7254,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7219,6 +7267,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7231,6 +7280,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7243,6 +7293,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7255,6 +7306,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7267,6 +7319,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7279,6 +7332,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7291,6 +7345,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7303,6 +7358,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7315,6 +7371,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7327,6 +7384,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7339,6 +7397,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7351,6 +7410,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7363,6 +7423,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7375,6 +7436,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7387,6 +7449,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7399,6 +7462,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7411,6 +7475,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7423,6 +7488,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7435,6 +7501,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7447,6 +7514,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7459,6 +7527,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7471,6 +7540,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7483,6 +7553,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7495,6 +7566,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7507,6 +7579,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7519,6 +7592,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7531,6 +7605,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       },
       {
@@ -7543,6 +7618,7 @@
         "kind": "through",
         "fromLayerId": 1,
         "toLayerId": 18,
+        "blindViaRuleName": "",
         "layerRangeUnknown": false
       }
     ],
@@ -8095,7 +8171,7 @@
         "id": "ace75042d951b0771c5aff7f3c459049",
         "net": "ENC_A",
         "layerId": 2,
-        "x": 644.7,
+        "x": 634.7,
         "y": 1174.2,
         "widthMil": 63,
         "heightMil": 47,
@@ -8108,7 +8184,7 @@
         "id": "ace75042d951b077661c077ce2884da7",
         "net": "ENC_B",
         "layerId": 2,
-        "x": 566,
+        "x": 556,
         "y": 1174.2,
         "widthMil": 63,
         "heightMil": 47,
@@ -9800,8 +9876,8 @@
         "layerId": 12,
         "x": 271.1,
         "y": 1070.1,
-        "widthMil": 20,
-        "heightMil": 20,
+        "widthMil": 39.4,
+        "heightMil": 82.7,
         "rotation": -90,
         "componentDesignator": "USB2",
         "padNumber": "16",
@@ -9813,8 +9889,8 @@
         "layerId": 12,
         "x": 271.1,
         "y": 729.9,
-        "widthMil": 20,
-        "heightMil": 20,
+        "widthMil": 39.4,
+        "heightMil": 82.7,
         "rotation": -90,
         "componentDesignator": "USB2",
         "padNumber": "13",
@@ -9826,8 +9902,8 @@
         "layerId": 12,
         "x": 106.5,
         "y": 1070.1,
-        "widthMil": 20,
-        "heightMil": 20,
+        "widthMil": 39.4,
+        "heightMil": 70.9,
         "rotation": -90,
         "componentDesignator": "USB2",
         "padNumber": "15",
@@ -9839,8 +9915,8 @@
         "layerId": 12,
         "x": 106.5,
         "y": 729.9,
-        "widthMil": 20,
-        "heightMil": 20,
+        "widthMil": 39.4,
+        "heightMil": 70.9,
         "rotation": -90,
         "componentDesignator": "USB2",
         "padNumber": "14",
@@ -10809,55 +10885,9 @@
               1819.840233422274,
               1129.3421318927253
             ]
-          ],
-          [
-            [
-              1362.7579673366981,
-              583.5350204582669
-            ],
-            [
-              480.43118624619007,
-              1319.2367
-            ],
-            [
-              1362.757967575415,
-              453.5366822987846
-            ],
-            [
-              460.20262555803004,
-              1288.4404617768387
-            ]
-          ],
-          [
-            [
-              405.63005329129993,
-              1066.274873204588
-            ],
-            [
-              1616.2944691881426,
-              1071.8122235068377
-            ],
-            [
-              1616.2944691881444,
-              1082.709726795412
-            ],
-            [
-              1143.7154455787993,
-              1095.8795209452214
-            ],
-            [
-              1143.7154455788038,
-              1052.3109320773892
-            ],
-            [
-              1530.2360030363059,
-              1003.1620128527836
-            ]
           ]
         ],
-        "hasFill": true,
-        "_ringCount": 14,
-        "_islandCount": 3
+        "hasFill": true
       },
       {
         "id": "a2c58bcfaa9a2ad0",
@@ -11590,135 +11620,9 @@
               1819.840233422274,
               1129.3421318927253
             ]
-          ],
-          [
-            [
-              292.7175,
-              1103.765
-            ],
-            [
-              1504.7332629219545,
-              249.86199465597633
-            ],
-            [
-              1504.7332629219557,
-              265.9398815341751
-            ]
-          ],
-          [
-            [
-              564.3832696853552,
-              1136.6000000000004
-            ],
-            [
-              1362.9667691655795,
-              628.7175694128601
-            ],
-            [
-              615.4080547435703,
-              1136.6
-            ],
-            [
-              865.7744040372233,
-              714.3433824711226
-            ],
-            [
-              865.7744040372268,
-              690.2999999999997
-            ],
-            [
-              339.28370502069447,
-              597.46
-            ]
-          ],
-          [
-            [
-              1057.9054739097276,
-              851.0642190822712
-            ],
-            [
-              848.860864534531,
-              886.2902648137592
-            ],
-            [
-              905.9262388314136,
-              913.0300880905979
-            ],
-            [
-              905.9262388314147,
-              938.4920535384529
-            ],
-            [
-              372.9585298933637,
-              953.808172444393
-            ],
-            [
-              1319.5293383287321,
-              997.3173428786191
-            ],
-            [
-              1319.529338328734,
-              953.6969275556072
-            ],
-            [
-              668.846420603942,
-              925.2234941173521
-            ],
-            [
-              668.8464206039431,
-              910.203246461547
-            ],
-            [
-              359.546969236049,
-              895.3452351862406
-            ],
-            [
-              1268.7532143232763,
-              853.2814809177287
-            ],
-            [
-              960.9529736357856,
-              814.537156022891
-            ],
-            [
-              1500.5255605713905,
-              764.4564455142768
-            ]
-          ],
-          [
-            [
-              697.5957322600966,
-              1167.4999999999998
-            ],
-            [
-              1123.0281861123121,
-              1002.1216637864964
-            ],
-            [
-              1290.602341609606,
-              922.9719798375271
-            ],
-            [
-              1290.6023416096054,
-              968.6084396628247
-            ],
-            [
-              743.6906799569664,
-              999.7611543525311
-            ],
-            [
-              1024.0549815207391,
-              253.15930000000003
-            ],
-            [
-              1108.2086928008391,
-              1216.0999990761688
-            ]
           ]
         ],
-        "hasFill": true,
-        "_ringCount": 13,
-        "_islandCount": 5
+        "hasFill": true
       },
       {
         "id": "73dcd4b2e1896531",
@@ -12453,9 +12357,7 @@
             ]
           ]
         ],
-        "hasFill": true,
-        "_ringCount": 7,
-        "_islandCount": 1
+        "hasFill": true
       },
       {
         "id": "58d280c87d1d90b1",
@@ -13188,37 +13090,9 @@
               1819.840233422274,
               1129.3421318927253
             ]
-          ],
-          [
-            [
-              1143.7154455788009,
-              1095.8795209452214
-            ],
-            [
-              1143.7154455787995,
-              1052.3109320773892
-            ],
-            [
-              1530.2360030363059,
-              1003.1620128527836
-            ],
-            [
-              1530.236003036307,
-              1052.7537679226107
-            ],
-            [
-              405.63005329130135,
-              1066.274873204588
-            ],
-            [
-              1616.294469188142,
-              1071.8122235068374
-            ]
           ]
         ],
-        "hasFill": true,
-        "_ringCount": 10,
-        "_islandCount": 2
+        "hasFill": true
       },
       {
         "id": "8ddcb13f5bec0050",
@@ -13954,22 +13828,404 @@
           ],
           [
             [
-              1259.2576562490228,
-              1394.9507106599003
+              853.6579,
+              1131.5746968175727
             ],
             [
-              1259.2576562490185,
-              1350.451995826859
+              891.2653826271071,
+              1169.1822469386093
             ],
             [
-              1258.9560879122134,
-              1313.4055847206373
+              894.6353990702636,
+              1165.3798592866128
+            ],
+            [
+              898.6780234840684,
+              1162.30214088947
+            ],
+            [
+              903.240173144959,
+              1160.065636215914
+            ],
+            [
+              908.1490923813959,
+              1158.7550353562538
+            ],
+            [
+              913.2188943412892,
+              1158.419967048794
+            ],
+            [
+              918.2576000000001,
+              1159.0731193802421
+            ],
+            [
+              918.2576,
+              412.49846820668563
+            ],
+            [
+              913.8719740984164,
+              409.8740855811585
+            ],
+            [
+              910.0816101362127,
+              406.4456399059529
+            ],
+            [
+              907.0317394299378,
+              402.3444952622205
+            ],
+            [
+              904.8392206091037,
+              397.7277908170456
+            ],
+            [
+              903.5880620692325,
+              392.7724198902717
+            ],
+            [
+              903.3262031121344,
+              387.6682521226139
+            ],
+            [
+              904.0636771070242,
+              382.6108584439816
+            ],
+            [
+              905.772227052657,
+              377.79401759160885
+            ],
+            [
+              908.3863882705828,
+              373.4022912977123
+            ],
+            [
+              911.8059967451197,
+              369.6039526352595
+            ],
+            [
+              915.9000270006695,
+              366.54453847884776
+            ],
+            [
+              920.5116124645405,
+              364.3412731241476
+            ],
+            [
+              925.4640559554138,
+              363.0785767301095
+            ],
+            [
+              930.5676000000001,
+              362.80483068214556
+            ],
+            [
+              930.5676,
+              283.83488976568674
+            ],
+            [
+              927.4700098550309,
+              280.28678419884386
+            ],
+            [
+              925.0602567447868,
+              276.2399079013351
+            ],
+            [
+              923.4167562985988,
+              271.8259500285127
+            ],
+            [
+              922.5929895644824,
+              267.1885449149353
+            ],
+            [
+              922.6157626856082,
+              262.4785980782263
+            ],
+            [
+              923.4843346032271,
+              257.8493756118077
+            ],
+            [
+              925.1704411714186,
+              253.45151676227977
+            ],
+            [
+              927.619214898944,
+              249.42813198686343
+            ],
+            [
+              930.7509703889391,
+              245.9101460047202
+            ],
+            [
+              934.4637973765653,
+              243.01203738363205
+            ],
+            [
+              938.6368769847368,
+              240.8281132998934
+            ],
+            [
+              943.1344132838481,
+              239.42944069422552
+            ],
+            [
+              947.8100522188568,
+              238.86153368678282
+            ],
+            [
+              952.5116441076823,
+              239.14287250493842
+            ],
+            [
+              957.0861947347532,
+              240.26430211932964
+            ],
+            [
+              961.3848439264675,
+              242.1893301571115
+            ],
+            [
+              965.2677096010416,
+              244.85531439804083
+            ],
+            [
+              968.6084396628247,
+              248.17550121115377
+            ],
+            [
+              972.7834126513596,
+              246.39413356054882
+            ],
+            [
+              977.2038774685074,
+              245.36303659033837
+            ],
+            [
+              981.7361340818936,
+              245.11339654540865
+            ],
+            [
+              986.2431012385277,
+              245.6527639625175
+            ],
+            [
+              990.5884625826243,
+              246.96482529905984
+            ],
+            [
+              994.6407896385784,
+              249.00989634750798
+            ],
+            [
+              998.277516956605,
+              251.72612251186465
+            ],
+            [
+              1001.3886491900003,
+              255.03134964293247
+            ],
+            [
+              1003.8800879808921,
+              258.8256088476861
+            ],
+            [
+              1005.6764780305098,
+              262.99414011796006
+            ],
+            [
+              1006.7234862725979,
+              267.4108633266994
+            ],
+            [
+              1006.9894452147878,
+              271.9421916090783
+            ],
+            [
+              1006.4663107439259,
+              276.4510717901225
+            ],
+            [
+              1005.1699054258697,
+              280.8011296532932
+            ],
+            [
+              1008.0143075961305,
+              276.7659337487196
+            ],
+            [
+              1011.5674318575243,
+              273.3382905821155
+            ],
+            [
+              1015.7022456762116,
+              270.6407464435955
+            ],
+            [
+              1020.2709197510767,
+              268.7697448690027
+            ],
+            [
+              1025.1101132582924,
+              267.79217855708674
+            ],
+            [
+              1030.0468136692405,
+              267.7429977984827
+            ],
+            [
+              1034.904522354582,
+              268.62396092077
+            ],
+            [
+              1039.5095648246133,
+              270.4035714241332
+            ],
+            [
+              1043.6973,
+              273.0182040551735
+            ],
+            [
+              1043.6973,
+              221.00191266521063
+            ],
+            [
+              1009.2349873347894,
+              186.53959999999998
+            ],
+            [
+              969.4599938683373,
+              186.53959999999998
+            ],
+            [
+              959.9808649057411,
+              196.01869524104177
+            ],
+            [
+              959.6983325251438,
+              200.4849691157956
+            ],
+            [
+              958.6572546499926,
+              204.83739185816162
+            ],
+            [
+              956.8882154215743,
+              208.9481006873919
+            ],
+            [
+              954.4431845791323,
+              212.69633374443384
+            ],
+            [
+              951.3939907250416,
+              215.9719777590621
+            ],
+            [
+              947.8302111885972,
+              218.67880288936038
+            ],
+            [
+              943.8565404786912,
+              220.73728970244147
+            ],
+            [
+              939.5897146333465,
+              222.08696524711613
+            ],
+            [
+              935.1550818206634,
+              222.68817959081468
+            ],
+            [
+              930.6829199379397,
+              222.52327063075876
+            ],
+            [
+              926.3046093882582,
+              221.5970829602819
+            ],
+            [
+              922.1487734683435,
+              219.93682554736637
+            ],
+            [
+              919.0287607663058,
+              223.06524976863022
+            ],
+            [
+              915.4259268046333,
+              225.62280813818634
+            ],
+            [
+              911.4434397561795,
+              227.53626424637503
+            ],
+            [
+              907.1953392676701,
+              228.75082573456496
+            ],
+            [
+              902.8032709020592,
+              229.23171328989085
+            ],
+            [
+              898.3930027833146,
+              228.96515656074658
+            ],
+            [
+              894.0908241904997,
+              227.95878847471084
+            ],
+            [
+              850.9873838662753,
+              271.06222879893556
+            ],
+            [
+              854.7749930128413,
+              274.4285199636022
+            ],
+            [
+              857.8410345694917,
+              278.46303213056285
+            ],
+            [
+              860.0700235711996,
+              283.01380209648374
+            ],
+            [
+              861.3780033226126,
+              287.9094213854354
+            ],
+            [
+              861.7157076957097,
+              292.9654924894502
+            ],
+            [
+              861.0704167788406,
+              297.9915743516036
+            ],
+            [
+              859.4664359826104,
+              302.79835548431464
+            ],
+            [
+              856.9641805566936,
+              307.20478454149145
+            ],
+            [
+              853.6579,
+              311.0448897656868
+            ],
+            [
+              853.6579,
+              1131.5746968175727
             ]
           ]
         ],
-        "hasFill": true,
-        "_ringCount": 6,
-        "_islandCount": 2
+        "hasFill": true
       },
       {
         "id": "1c3c8206e557dc46",
@@ -13977,9 +14233,7 @@
         "layerId": 18,
         "pourName": "PVBUS",
         "fillPolygons": [],
-        "hasFill": false,
-        "_ringCount": 0,
-        "_islandCount": 0
+        "hasFill": false
       }
     ],
     "components": [
@@ -13987,6 +14241,7 @@
         "id": "0e44e1eafa0e0627",
         "designator": "C1",
         "name": "={Value}",
+        "supplierId": "C19702",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "10uF ±10% 10V",
@@ -14009,12 +14264,16 @@
         "x": 465,
         "y": 727.38,
         "rotation": -90.00000000000001,
-        "padIds": []
+        "padIds": [
+          "0e44e1eafa0e0627e14",
+          "0e44e1eafa0e0627e15"
+        ]
       },
       {
         "id": "35876143a9f2bbab",
         "designator": "C2",
         "name": "={Value}",
+        "supplierId": "C19702",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "10uF ±10% 10V",
@@ -14037,12 +14296,16 @@
         "x": 960,
         "y": 1645,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "35876143a9f2bbabe14",
+          "35876143a9f2bbabe15"
+        ]
       },
       {
         "id": "b0a9503d849f6673",
         "designator": "C3",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -14065,12 +14328,16 @@
         "x": 1366.6599999999999,
         "y": 863.7,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "b0a9503d849f6673e14",
+          "b0a9503d849f6673e15"
+        ]
       },
       {
         "id": "94206d0640b9af24",
         "designator": "C4",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -14093,12 +14360,16 @@
         "x": 1099.17,
         "y": 1487.5,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "94206d0640b9af24e14",
+          "94206d0640b9af24e15"
+        ]
       },
       {
         "id": "76a5d14903e7f440",
         "designator": "C6",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -14121,12 +14392,16 @@
         "x": 1145.2,
         "y": 1363.3899999999999,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "76a5d14903e7f440e14",
+          "76a5d14903e7f440e15"
+        ]
       },
       {
         "id": "65f5eba0ee68a7cd",
         "designator": "C7",
         "name": "={Value}",
+        "supplierId": "C15849",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "1uF ±10% 50V",
@@ -14149,12 +14424,16 @@
         "x": 1366.6599999999999,
         "y": 1111.2,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "65f5eba0ee68a7cde14",
+          "65f5eba0ee68a7cde15"
+        ]
       },
       {
         "id": "3bd0f58ec50ba241",
         "designator": "C8",
         "name": "={Value}",
+        "supplierId": "C15849",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "1uF ±10% 50V",
@@ -14177,12 +14456,16 @@
         "x": 1220,
         "y": 525,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "3bd0f58ec50ba241e14",
+          "3bd0f58ec50ba241e15"
+        ]
       },
       {
         "id": "bf053cc91bf31131",
         "designator": "C9",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -14205,12 +14488,16 @@
         "x": 1424.43,
         "y": 1477.5,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "bf053cc91bf31131e14",
+          "bf053cc91bf31131e15"
+        ]
       },
       {
         "id": "b12ac5714a8bc3b2",
         "designator": "C10",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -14233,12 +14520,16 @@
         "x": 1366.6599999999999,
         "y": 953.7,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "b12ac5714a8bc3b2e14",
+          "b12ac5714a8bc3b2e15"
+        ]
       },
       {
         "id": "28b16cfc7291b49c",
         "designator": "C12",
         "name": "={Value}",
+        "supplierId": "C15849",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "1uF ±10% 50V",
@@ -14261,12 +14552,16 @@
         "x": 585,
         "y": 1635,
         "rotation": -90,
-        "padIds": []
+        "padIds": [
+          "28b16cfc7291b49ce14",
+          "28b16cfc7291b49ce15"
+        ]
       },
       {
         "id": "115ace3fcc62e65e",
         "designator": "C13",
         "name": "={Value}",
+        "supplierId": "C15849",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "1uF ±10% 50V",
@@ -14289,12 +14584,16 @@
         "x": 715,
         "y": 1635,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "115ace3fcc62e65ee14",
+          "115ace3fcc62e65ee15"
+        ]
       },
       {
         "id": "88a480fc5e5feef3",
         "designator": "D1",
         "name": "={Manufacturer Part}",
+        "supplierId": "C9900013520",
         "otherProperty": {
           "Footprint": "SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR",
           "LCSC Part Name": "BAT54C",
@@ -14313,12 +14612,17 @@
         "x": 585,
         "y": 721.75,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "88a480fc5e5feef3e9",
+          "88a480fc5e5feef3e10",
+          "88a480fc5e5feef3e11"
+        ]
       },
       {
         "id": "bdadecc552970343",
         "designator": "D2",
         "name": "={Manufacturer Part}",
+        "supplierId": "C2931736",
         "otherProperty": {
           "Footprint": "SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR",
           "LCSC Part Name": "电压:30V 电流:200mA",
@@ -14343,12 +14647,17 @@
         "x": 1385.75,
         "y": 202.11,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "bdadecc552970343e9",
+          "bdadecc552970343e10",
+          "bdadecc552970343e11"
+        ]
       },
       {
         "id": "f62e03397338a115",
         "designator": "J3",
         "name": "",
+        "supplierId": "",
         "otherProperty": {
           "Footprint": "EA_AGENT__P5F9357",
           "Description": "5 焊盘心率接口，2mm 间距，焊盘 1.0×0.9mm（间隙 1.0mm）",
@@ -14360,12 +14669,19 @@
         "x": 1150,
         "y": 337.8,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "f62e03397338a115df4ab5e1d05b73ad",
+          "f62e03397338a11570b3ef7ade888c2d",
+          "f62e03397338a11557a5906698880043",
+          "f62e03397338a115f29a207e326acb28",
+          "f62e03397338a115c3267a63a1d29bd7"
+        ]
       },
       {
         "id": "b288f9efa5302fe5",
         "designator": "J4",
         "name": "",
+        "supplierId": "",
         "otherProperty": {
           "Footprint": "EA_AGENT__P5F9357",
           "Description": "5 焊盘心率接口，2mm 间距，焊盘 1.0×0.9mm（间隙 1.0mm）",
@@ -14377,12 +14693,19 @@
         "x": 1277,
         "y": 372,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "b288f9efa5302fe5df4ab5e1d05b73ad",
+          "b288f9efa5302fe570b3ef7ade888c2d",
+          "b288f9efa5302fe557a5906698880043",
+          "b288f9efa5302fe5f29a207e326acb28",
+          "b288f9efa5302fe5c3267a63a1d29bd7"
+        ]
       },
       {
         "id": "8d89b7f635aa9f19",
         "designator": "J5",
         "name": "",
+        "supplierId": "",
         "otherProperty": {
           "Footprint": "EA_AGENT__PAD2_FP",
           "Description": "2 焊盘直焊点，间距 2mm，用于直接焊线",
@@ -14394,12 +14717,16 @@
         "x": 1397.6,
         "y": 538.86,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "8d89b7f635aa9f191c5aff7f3c459049",
+          "8d89b7f635aa9f19661c077ce2884da7"
+        ]
       },
       {
         "id": "f3519c3274bd487d",
         "designator": "J6",
         "name": "",
+        "supplierId": "",
         "otherProperty": {
           "Footprint": "EA_AGENT__PAD2_FP",
           "Description": "2 焊盘直焊点，间距 2mm，用于直接焊线",
@@ -14411,12 +14738,16 @@
         "x": 605.33,
         "y": 1016.7,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "f3519c3274bd487d1c5aff7f3c459049",
+          "f3519c3274bd487d661c077ce2884da7"
+        ]
       },
       {
         "id": "ace75042d951b077",
         "designator": "J7",
         "name": "",
+        "supplierId": "",
         "otherProperty": {
           "Footprint": "EA_AGENT__PAD2_FP",
           "Description": "2 焊盘直焊点，间距 2mm，用于直接焊线",
@@ -14425,15 +14756,19 @@
           "Channel ID": "$1I364"
         },
         "layerId": 2,
-        "x": 605.33,
+        "x": 595.33,
         "y": 1174.2,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "ace75042d951b0771c5aff7f3c459049",
+          "ace75042d951b077661c077ce2884da7"
+        ]
       },
       {
         "id": "46b4b59ff3e41505",
         "designator": "L1",
         "name": "={Manufacturer Part}",
+        "supplierId": "C9900015114",
         "otherProperty": {
           "Footprint": "IND-SMD_L5.7-W5.1",
           "LCSC Part Name": "功率电感(贴片),CKST0502-10uH/M,10uH,±20%,3A,封装5.7mm*5.1mm*2.0mm,岑科,RoHS",
@@ -14452,12 +14787,16 @@
         "x": 1679.9965,
         "y": 680,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "46b4b59ff3e41505e3",
+          "46b4b59ff3e41505e4"
+        ]
       },
       {
         "id": "485c984eabc05075",
         "designator": "R1",
         "name": "={Value}",
+        "supplierId": "C25804",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 10kΩ ±1% 100mW",
@@ -14483,12 +14822,16 @@
         "x": 519.8,
         "y": 584.16,
         "rotation": -90.00000000000001,
-        "padIds": []
+        "padIds": [
+          "485c984eabc05075e7",
+          "485c984eabc05075e8"
+        ]
       },
       {
         "id": "59278a550431790d",
         "designator": "R2",
         "name": "={Value}",
+        "supplierId": "C25803",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 100kΩ ±1% 100mW",
@@ -14514,12 +14857,16 @@
         "x": 1475.2,
         "y": 1361.2,
         "rotation": -90.00000000000001,
-        "padIds": []
+        "padIds": [
+          "59278a550431790de7",
+          "59278a550431790de8"
+        ]
       },
       {
         "id": "5895a83fee3a39e4",
         "designator": "R3",
         "name": "={Value}",
+        "supplierId": "C25803",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 100kΩ ±1% 100mW",
@@ -14545,12 +14892,16 @@
         "x": 1555.2,
         "y": 1361.2,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "5895a83fee3a39e4e7",
+          "5895a83fee3a39e4e8"
+        ]
       },
       {
         "id": "a523846a826b9343",
         "designator": "R4",
         "name": "={Value}",
+        "supplierId": "C25804",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 10kΩ ±1% 100mW",
@@ -14576,12 +14927,16 @@
         "x": 1364.47,
         "y": 1196.2,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "a523846a826b9343e7",
+          "a523846a826b9343e8"
+        ]
       },
       {
         "id": "f07c3cd493a53c5a",
         "designator": "R7",
         "name": "={Value}",
+        "supplierId": "C23162",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 4.7kΩ ±1%",
@@ -14607,12 +14962,16 @@
         "x": 1364.47,
         "y": 1279.2,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "f07c3cd493a53c5ae7",
+          "f07c3cd493a53c5ae8"
+        ]
       },
       {
         "id": "f7406b548679c360",
         "designator": "R8",
         "name": "={Value}",
+        "supplierId": "C25804",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 10kΩ ±1% 100mW",
@@ -14638,12 +14997,16 @@
         "x": 660,
         "y": 1465,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "f7406b548679c360e7",
+          "f7406b548679c360e8"
+        ]
       },
       {
         "id": "14392aff407a9295",
         "designator": "R9",
         "name": "={Value}",
+        "supplierId": "C269716",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 5.1kΩ ±1% 100mW",
@@ -14669,12 +15032,16 @@
         "x": 205,
         "y": 1250,
         "rotation": -90,
-        "padIds": []
+        "padIds": [
+          "14392aff407a9295e7",
+          "14392aff407a9295e8"
+        ]
       },
       {
         "id": "048ea727763b1789",
         "designator": "R10",
         "name": "={Value}",
+        "supplierId": "C269716",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 5.1kΩ ±1% 100mW",
@@ -14700,12 +15067,16 @@
         "x": 618.67,
         "y": 852.3,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "048ea727763b1789e7",
+          "048ea727763b1789e8"
+        ]
       },
       {
         "id": "1069efe06d73bce2",
         "designator": "U1",
         "name": "={Value}",
+        "supplierId": "C5736265",
         "otherProperty": {
           "Footprint": "WIFIM-SMD_61P-L16.6-W13.2-P0.80-ESP32-C6-MINI-1-N4",
           "LCSC Part Name": "不带固件 2.4 GHz Wi-Fi 6、蓝牙 5、Zigbee 及 Thread 模组",
@@ -14735,12 +15106,75 @@
         "x": 971.1969999999999,
         "y": 1047.2235,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "1069efe06d73bce2e65",
+          "1069efe06d73bce2e66",
+          "1069efe06d73bce2e67",
+          "1069efe06d73bce2e68",
+          "1069efe06d73bce2e69",
+          "1069efe06d73bce2e70",
+          "1069efe06d73bce2e71",
+          "1069efe06d73bce2e72",
+          "1069efe06d73bce2e73",
+          "1069efe06d73bce2e74",
+          "1069efe06d73bce2e75",
+          "1069efe06d73bce2e76",
+          "1069efe06d73bce2e77",
+          "1069efe06d73bce2e78",
+          "1069efe06d73bce2e79",
+          "1069efe06d73bce2e80",
+          "1069efe06d73bce2e81",
+          "1069efe06d73bce2e82",
+          "1069efe06d73bce2e83",
+          "1069efe06d73bce2e84",
+          "1069efe06d73bce2e85",
+          "1069efe06d73bce2e86",
+          "1069efe06d73bce2e87",
+          "1069efe06d73bce2e88",
+          "1069efe06d73bce2e89",
+          "1069efe06d73bce2e90",
+          "1069efe06d73bce2e91",
+          "1069efe06d73bce2e92",
+          "1069efe06d73bce2e93",
+          "1069efe06d73bce2e94",
+          "1069efe06d73bce2e95",
+          "1069efe06d73bce2e96",
+          "1069efe06d73bce2e97",
+          "1069efe06d73bce2e98",
+          "1069efe06d73bce2e99",
+          "1069efe06d73bce2e100",
+          "1069efe06d73bce2e101",
+          "1069efe06d73bce2e102",
+          "1069efe06d73bce2e103",
+          "1069efe06d73bce2e104",
+          "1069efe06d73bce2e105",
+          "1069efe06d73bce2e106",
+          "1069efe06d73bce2e107",
+          "1069efe06d73bce2e108",
+          "1069efe06d73bce2e109",
+          "1069efe06d73bce2e110",
+          "1069efe06d73bce2e111",
+          "1069efe06d73bce2e112",
+          "1069efe06d73bce2e113",
+          "1069efe06d73bce2e114",
+          "1069efe06d73bce2e115",
+          "1069efe06d73bce2e116",
+          "1069efe06d73bce2e117",
+          "1069efe06d73bce2e118",
+          "1069efe06d73bce2e119",
+          "1069efe06d73bce2e120",
+          "1069efe06d73bce2e121",
+          "1069efe06d73bce2e122",
+          "1069efe06d73bce2e123",
+          "1069efe06d73bce2e124",
+          "1069efe06d73bce2e125"
+        ]
       },
       {
         "id": "c7a74066e4d8cb88",
         "designator": "U2",
         "name": "={Manufacturer Part}",
+        "supplierId": "C82942",
         "otherProperty": {
           "Footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL",
           "LCSC Part Name": "3.3V 500mA 6V",
@@ -14771,12 +15205,19 @@
         "x": 1257.4427,
         "y": 1504.9209999999998,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "c7a74066e4d8cb88e4",
+          "c7a74066e4d8cb88e5",
+          "c7a74066e4d8cb88e6",
+          "c7a74066e4d8cb88e7",
+          "c7a74066e4d8cb88e8"
+        ]
       },
       {
         "id": "1af7bd1bf3fb7d04",
         "designator": "U3",
         "name": "={Manufacturer Part}",
+        "supplierId": "C9900017699",
         "otherProperty": {
           "Footprint": "SOT-23-5_L2.9-W1.6-P0.95-LS2.8-BL",
           "LCSC Part Name": "TP4054",
@@ -14795,12 +15236,19 @@
         "x": 520,
         "y": 1075,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "1af7bd1bf3fb7d04e7",
+          "1af7bd1bf3fb7d04e8",
+          "1af7bd1bf3fb7d04e9",
+          "1af7bd1bf3fb7d04e10",
+          "1af7bd1bf3fb7d04e11"
+        ]
       },
       {
         "id": "d6c49501eac866e6",
         "designator": "U4",
         "name": "={Manufacturer Part}",
+        "supplierId": "C116578",
         "otherProperty": {
           "Footprint": "TSOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
           "LCSC Part Name": "PWM调光，38V升压型LED驱动器",
@@ -14832,12 +15280,20 @@
         "x": 1307.2092,
         "y": 705.9045000000001,
         "rotation": -90,
-        "padIds": []
+        "padIds": [
+          "d6c49501eac866e6e3",
+          "d6c49501eac866e6e4",
+          "d6c49501eac866e6e5",
+          "d6c49501eac866e6e6",
+          "d6c49501eac866e6e7",
+          "d6c49501eac866e6e8"
+        ]
       },
       {
         "id": "e97564ae5cc676bd",
         "designator": "U7",
         "name": "={Manufacturer Part}",
+        "supplierId": "C53099",
         "otherProperty": {
           "Footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
           "LCSC Part Name": "2.8V 450mA 6V",
@@ -14868,12 +15324,19 @@
         "x": 525,
         "y": 1250,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "e97564ae5cc676bde14",
+          "e97564ae5cc676bde15",
+          "e97564ae5cc676bde16",
+          "e97564ae5cc676bde17",
+          "e97564ae5cc676bde18"
+        ]
       },
       {
         "id": "56d89a0c1c340510",
         "designator": "J1",
         "name": "={Manufacturer Part}",
+        "supplierId": "C49166980",
         "otherProperty": {
           "Footprint": "FPC-SMD_HC-FPC-0.5-16P-FHH10",
           "LCSC Part Name": "翻盖式 双侧触点/上下接 P数:16P 间距:0.5mm",
@@ -14902,12 +15365,32 @@
         "x": 912,
         "y": 182,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "56d89a0c1c340510e22",
+          "56d89a0c1c340510e23",
+          "56d89a0c1c340510e24",
+          "56d89a0c1c340510e25",
+          "56d89a0c1c340510e26",
+          "56d89a0c1c340510e27",
+          "56d89a0c1c340510e28",
+          "56d89a0c1c340510e29",
+          "56d89a0c1c340510e30",
+          "56d89a0c1c340510e31",
+          "56d89a0c1c340510e32",
+          "56d89a0c1c340510e33",
+          "56d89a0c1c340510e34",
+          "56d89a0c1c340510e35",
+          "56d89a0c1c340510e36",
+          "56d89a0c1c340510e37",
+          "56d89a0c1c340510e38",
+          "56d89a0c1c340510e39"
+        ]
       },
       {
         "id": "e06ab81831fd0ac8",
         "designator": "USB2",
         "name": "={Manufacturer Part}",
+        "supplierId": "C55591235",
         "otherProperty": {
           "Footprint": "TYPE-C-SMD_LAIL-TYPE-C-16PIN-08-WT",
           "LCSC Part Name": "Type-C 母 卧贴",
@@ -14936,12 +15419,30 @@
         "x": 200,
         "y": 900,
         "rotation": -90,
-        "padIds": []
+        "padIds": [
+          "e06ab81831fd0ac8e3",
+          "e06ab81831fd0ac8e4",
+          "e06ab81831fd0ac8e5",
+          "e06ab81831fd0ac8e6",
+          "e06ab81831fd0ac8e7",
+          "e06ab81831fd0ac8e8",
+          "e06ab81831fd0ac8e9",
+          "e06ab81831fd0ac8e10",
+          "e06ab81831fd0ac8e11",
+          "e06ab81831fd0ac8e12",
+          "e06ab81831fd0ac8e13",
+          "e06ab81831fd0ac8e14",
+          "e06ab81831fd0ac8e22",
+          "e06ab81831fd0ac8e23",
+          "e06ab81831fd0ac8e24",
+          "e06ab81831fd0ac8e25"
+        ]
       },
       {
         "id": "aa338446a72726d3",
         "designator": "U6",
         "name": "={Manufacturer Part}",
+        "supplierId": "C110926",
         "otherProperty": {
           "Footprint": "LGA-12_L2.0-W2.0-P0.50-BL",
           "LCSC Part Name": "MEMS数字输出运动传感器:超低功耗高性能3轴加速度计",
@@ -14972,12 +15473,26 @@
         "x": 1420,
         "y": 1608.1573,
         "rotation": 0,
-        "padIds": []
+        "padIds": [
+          "aa338446a72726d3e16",
+          "aa338446a72726d3e17",
+          "aa338446a72726d3e18",
+          "aa338446a72726d3e19",
+          "aa338446a72726d3e20",
+          "aa338446a72726d3e21",
+          "aa338446a72726d3e22",
+          "aa338446a72726d3e23",
+          "aa338446a72726d3e24",
+          "aa338446a72726d3e25",
+          "aa338446a72726d3e26",
+          "aa338446a72726d3e27"
+        ]
       },
       {
         "id": "a711db67e2cc4160",
         "designator": "C5",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -15000,12 +15515,16 @@
         "x": 1254.1,
         "y": 1650.78,
         "rotation": 90,
-        "padIds": []
+        "padIds": [
+          "a711db67e2cc4160e14",
+          "a711db67e2cc4160e15"
+        ]
       },
       {
         "id": "2af072cb15f2bd23",
         "designator": "C11",
         "name": "={Value}",
+        "supplierId": "C1591",
         "otherProperty": {
           "Footprint": "C0603",
           "LCSC Part Name": "100nF ±10% 50V",
@@ -15028,12 +15547,16 @@
         "x": 955,
         "y": 1540,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "2af072cb15f2bd23e14",
+          "2af072cb15f2bd23e15"
+        ]
       },
       {
         "id": "dced7997f4a3576c",
         "designator": "R6",
         "name": "={Value}",
+        "supplierId": "C23162",
         "otherProperty": {
           "Footprint": "R0603",
           "LCSC Part Name": "厚膜电阻 4.7kΩ ±1%",
@@ -15059,11 +15582,16 @@
         "x": 1238.4,
         "y": 1327.2,
         "rotation": 180,
-        "padIds": []
+        "padIds": [
+          "dced7997f4a3576ce7",
+          "dced7997f4a3576ce8"
+        ]
       }
     ],
     "warnings": [
-      "板框用铜层包围盒代替（layer 11 无图元）"
+      "板框层（layer 11）上没读到任何图元。可能板框不是用线/圆弧画的，或层 ID 不同。",
+      "铺铜 PLCDVCC：40 个环 → 2 个铜岛，38 个孔洞",
+      "⚠ 未能读取板框，几何范围未知"
     ]
   }
 }

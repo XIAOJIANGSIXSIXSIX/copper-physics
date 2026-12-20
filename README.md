@@ -184,31 +184,32 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 
 ---
 
-## 验证：499 个测试全通过
+## 验证：550 个测试全通过
 
 | 套件 | 数量 | 内容 |
 |---|---|---|
 | snapshot | 39 | 板级快照读取（按官方 API 契约构造 stub）|
 | snapshot-io | 37 | 快照 JSON 序列化（脱离编辑器）|
+| export-file | 21 | 导出三级降级（saveFile / 虚拟文件系统 / 手动复制）|
 | async-util | 17 | 异步原语（setTimeout 在 EDA 里失效的回归守卫）|
 | solver | 23 | 稀疏求解器 + 物理公式（含过孔公式回归）|
 | solver-deep | 15 | 与稠密高斯消元对比（机器精度一致）|
-| diagnostics | 51 | L1 五条规则（含负例、干净板零误报）|
+| diagnostics | 60 | L1 五条规则（含负例、干净板零误报、T 接连通性）|
 | fvm | 13 | 有限体积离散（解析解验证）|
-| geometry | 29 | 几何解析（坐标系 / 圆弧 / 孔洞）|
+| geometry | 47 | 几何解析（坐标系 / 圆弧 / 链式 ARC / 圆弧方向）|
 | geometry-real | 32 | 真实 EasyEDA 数据回归（防死循环）|
 | polygon-holes | 32 | 铺铜孔洞奇偶嵌套判定 |
 | pour-coords | 14 | 铺铜坐标系（0.1mil ×10 + 不翻 Y）|
 | ir | 13 | IR Drop 端到端流水线 |
 | heatmap | 17 | 热力图数据层（base64 / 归一化）|
 | current | 25 | 电流密度场 + 拐角识别 + IPC-2152 温升 |
-| multi-ir | 20 | 多层求解（过孔作层间耦合）|
+| multi-ir | 23 | 多层求解（过孔作层间耦合 + 连通性前置检查）|
 | audit-fixes | 10 | 审计 S5/S6/S9 修复回归 |
 | current-budget | 34 | L4 电流预算（真实器件属性）|
 | eprj3 | 43 | eprj3 适配器（官方格式 + 盲埋孔层范围）|
 | cli | 35 | CLI 端到端（退出码 + 解析解对照）|
 
-**CI 三项全绿**：类型检查 0 错 / lint 0 错 / 499 测试全过。
+**CI 三项全绿**：类型检查 0 错 / lint 0 错 / 550 测试全过。
 
 ### 核心证据：解析解与收敛性
 
@@ -320,7 +321,7 @@ PCB 图元用**笛卡尔坐标系（Y 向上）**，必须翻转 Y。
 ```bash
 npm install
 npm run build      # 产物: build/dist/copper-physics_v<version>.eext
-npm test           # 跑全部 499 个测试
+npm test           # 跑全部 550 个测试
 ```
 
 ### 目录结构
@@ -343,14 +344,16 @@ src/
     current-budget.ts   L4 电流预算（从器件属性提取）
     heatmap.ts          热力图数据准备
     snapshot-io.ts      快照 JSON 序列化
+    export-file.ts      导出三级降级（saveFile → 文件系统 → 手动复制）
     eprj3.ts            .eprj3 文件夹工程适配器
     async-util.ts       跨环境异步原语（setTimeout 在 EDA 里失效）
-    __tests__/          19 个测试套件
+    __tests__/          20 个测试套件
 cli/
   index.ts              CLI 入口（info/analyze/ir/ir-multi/density/budget）
   demo.ts               演示数据生成
   diagnose.ts           环境诊断（异步原语 / 性能）
   verify-stages.ts      三阶段端到端验证
+  inspect-board.ts      板级体检（铺铜 bbox / 铜岛数，排查几何解析）
 iframe/
   index.html            热力图渲染页（完全自包含）
 samples/
@@ -404,7 +407,9 @@ scripts/
 - [x] **v1.4** 快照 JSON 导出（云端工程也能用 CLI）
 - [x] **v1.5** 铺铜坐标系修复（0.1mil ×10 + 不翻 Y）+ 焊盘尺寸 API 修正
 - [x] **v1.6** setTimeout 在 EDA 里失效的致命 bug + 代码质量清理（lint 0 错）
-- [ ] **v1.7** 叠层厚度单位确认
+- [x] **v1.7 / v1.8** 导出修复（全在线模式无文档目录 → 三级降级，saveFile 优先）
+- [x] **v1.9** 第二块真实板实测：链式 ARC、圆弧方向、电源网络命名、T 接连通性
+- [ ] **v1.10** 叠层厚度单位确认
 
 > Roadmap 是规划，不是已实现功能。本文档只描述已经能跑的东西。
 

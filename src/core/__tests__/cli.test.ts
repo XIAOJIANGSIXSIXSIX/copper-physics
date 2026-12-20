@@ -64,6 +64,20 @@ const VALID_EPCB2 = `{"type":"DOCHEAD","ticket":0,"id":"DOCHEAD"}||{"docType":"P
 {"type":"PAD","ticket":6,"id":"aaaa000000000003"}||{"groupId":0,"layerId":1,"locked":false,"zIndex":-1,"netName":"3V3","num":"2","centerX":1980,"centerY":50,"padAngle":0,"hole":null,"defaultPad":{"padType":"RECT","width":40,"height":40},"specialPad":[],"padOffsetX":0,"padOffsetY":0,"relativeAngle":0,"plated":true,"padType":"SMD","topSolderExpansion":0,"bottomSolderExpansion":0,"topPasteExpansion":0,"bottomPasteExpansion":0,"connectMode":0,"spokeSpace":0,"spokeWidth":0,"spokeAngle":0,"padLen":0}|
 `;
 
+/**
+ * 在 VALID_EPCB2 上再加两个「孤立」的 VBAT 焊盘（没有走线相连）
+ * → 必然报 net-fragmented error。
+ *
+ * 为什么不用原来的 3V3 来测割裂：
+ *   v1.9.0 修了连接性判定（T 接 / 端点落在焊盘铜皮内）。
+ *   原测试板「走线端点和焊盘没精确相接」其实在铜皮上是相连的（走线穿过焊盘），
+ *   旧逻辑是误报；现在它不报错了。所以另外造一块真正断开的板来测「有 error → 退出码 1」。
+ */
+const FRAGMENTED_EPCB2 = `${VALID_EPCB2
+}{"type":"PAD","ticket":7,"id":"bbbb000000000001"}||{"groupId":0,"layerId":1,"locked":false,"zIndex":-1,"netName":"VBAT","num":"1","centerX":200,"centerY":900,"padAngle":0,"hole":null,"defaultPad":{"padType":"RECT","width":40,"height":40},"specialPad":[],"padOffsetX":0,"padOffsetY":0,"relativeAngle":0,"plated":true,"padType":"SMD","topSolderExpansion":0,"bottomSolderExpansion":0,"topPasteExpansion":0,"bottomPasteExpansion":0,"connectMode":0,"spokeSpace":0,"spokeWidth":0,"spokeAngle":0,"padLen":0}|
+{"type":"PAD","ticket":8,"id":"bbbb000000000002"}||{"groupId":0,"layerId":1,"locked":false,"zIndex":-1,"netName":"VBAT","num":"2","centerX":1800,"centerY":900,"padAngle":0,"hole":null,"defaultPad":{"padType":"RECT","width":40,"height":40},"specialPad":[],"padOffsetX":0,"padOffsetY":0,"relativeAngle":0,"plated":true,"padType":"SMD","topSolderExpansion":0,"bottomSolderExpansion":0,"topPasteExpansion":0,"bottomPasteExpansion":0,"connectMode":0,"spokeSpace":0,"spokeWidth":0,"spokeAngle":0,"padLen":0}|
+`;
+
 /** 跑 CLI，返回 { code, stdout, stderr } */
 function runCli(args: string[]): { code: number; stdout: string; stderr: string } {
 	try {
@@ -92,6 +106,15 @@ function setupProject(): string {
 	return dir;
 }
 
+/** 准备「网络割裂」测试工程 */
+function setupFragmentedProject(): string {
+	const dir = path.join(ROOT, 'build', 'cli-test-fragmented.eprj3');
+	if (!fs.existsSync(dir))
+		fs.mkdirSync(dir, { recursive: true });
+	fs.writeFileSync(path.join(dir, 'PCB1.epcb2'), FRAGMENTED_EPCB2, 'utf8');
+	return dir;
+}
+
 console.log(`\n${'='.repeat(70)}`);
 console.log('CLI 端到端测试');
 console.log('='.repeat(70));
@@ -107,6 +130,7 @@ console.log('\n[0] 准备');
 }
 
 const project = setupProject();
+const fragProject = setupFragmentedProject();
 
 // ============================================================
 console.log('\n[1] --help');
@@ -131,11 +155,11 @@ console.log('\n[2] info 命令');
 // ============================================================
 console.log('\n[3] analyze 命令 + 退出码语义');
 {
-	const r = runCli(['analyze', project, '--quiet']);
+	const r = runCli(['analyze', fragProject, '--quiet']);
 	console.log(`    退出码 ${r.code}`);
 	console.log(`    输出含 error: ${r.stdout.includes('error')}`);
 
-	// 这块测试板的走线端点和焊盘没精确相接，会报 net-fragmented error
+	// 这块测试板有两个孤立的 VBAT 焊盘，会报 net-fragmented error
 	assertEqual(r.code, 1, '★ 有 error 时退出码为 1');
 	assertTrue(r.stdout.includes('不连通') || r.stdout.includes('割裂'), '报出网络割裂');
 }
@@ -143,7 +167,7 @@ console.log('\n[3] analyze 命令 + 退出码语义');
 // ============================================================
 console.log('\n[4] analyze --format json');
 {
-	const r = runCli(['analyze', project, '--quiet', '--format', 'json']);
+	const r = runCli(['analyze', fragProject, '--quiet', '--format', 'json']);
 	assertEqual(r.code, 1, 'JSON 格式时退出码仍为 1');
 
 	let parsed: any = null;
@@ -170,7 +194,7 @@ console.log('\n[4] analyze --format json');
 // ============================================================
 console.log('\n[5] analyze --format markdown');
 {
-	const r = runCli(['analyze', project, '--quiet', '--format', 'markdown']);
+	const r = runCli(['analyze', fragProject, '--quiet', '--format', 'markdown']);
 	assertEqual(r.code, 1, 'markdown 格式时退出码仍为 1');
 	assertTrue(r.stdout.includes('# Copper Physics 诊断报告'), '有标题');
 	assertTrue(r.stdout.includes('| error |'), '有汇总表格');
