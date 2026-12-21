@@ -20,6 +20,10 @@
 - **CLI `fixplan` 子命令**：按 error→warning→info 排序的修复计划（`priority / ruleId / measured / expected / fix / targets`）。
 - README 顶部改成 **「这不是给人用的工具 —— 是给 AI 用的」**；`mcp/README.md`；`npm run mcp`。
 - 测试：MCP 端到端（initialize → tools/list → fix_plan → ir_multi → info）通过。
+- **演示视频 v3（大众向）**：约 53s · 1080p · **Agnes Video 2.5 生成 8 个 10s 镜头**（暗色板金色光流 / 绿色对勾 /
+  激光扫描 15 个问题 / 电容离芯片 464mil / 电容飞回芯片脚边 / 电流光流 + 压降 2.178mV / AI 光球 / 金色光波结尾卡）
+  + 神经旁白 + numpy 120BPM 电子配乐 + PIL 动态字幕。素材 `D:\tmp\video3\`；脚本 `docs/演示视频脚本.md`。
+  旧版备份：`CopperPhysics-演示视频-v1-2m22.mp4`、`…-v2-1m20.mp4`。
 
 ---
 

@@ -25,8 +25,8 @@
 > 3 毫秒内报出 11 条 DRC 不检查的问题（最严重：去耦电容距 IC 464mil，标准是 100mil）。
 > 详见 [docs/真实板实测报告.md](docs/真实板实测报告.md)
 >
-> **演示视频**：2 分 22 秒 · 1080p · 中文旁白（数据驱动版，素材见 `docs/演示视频脚本.md`；
-> 成片在工作区 `CopperPhysics-演示视频.mp4`）。
+> **演示视频**：约 53 秒 · 1080p · **AI 生成镜头**（Agnes Video 2.5，8 个 10s 镜头）+ 神经旁白 + 电子配乐
+> （v3 大众向，见 `docs/演示视频脚本.md`；成片在工作区 `CopperPhysics-演示视频.mp4`）。
 
 ## 为什么做这个
 
@@ -390,9 +390,13 @@ src/
     export-file.ts      导出三级降级（saveFile → 文件系统 → 手动复制）
     eprj3.ts            .eprj3 文件夹工程适配器
     async-util.ts       跨环境异步原语（setTimeout 在 EDA 里失效）
-    __tests__/          20 个测试套件
+    __tests__/          21 个测试套件
 cli/
-  index.ts              CLI 入口（info/analyze/ir/ir-multi/density/budget）
+  index.ts              CLI 入口（info/analyze/fixplan/ir/ir-multi/density/budget）
+mcp/
+  server.mjs            零依赖 stdio MCP server（7 个工具，给 AI 客户端用）
+skills/copper-physics/
+  SKILL.md              Agent Skill（给 AI 的使用说明）
   demo.ts               演示数据生成
   diagnose.ts           环境诊断（异步原语 / 性能）
   verify-stages.ts      三阶段端到端验证
@@ -406,7 +410,7 @@ docs/
   平台能力与性能实测.md    平台能力边界与实测数据
   铺铜坐标系陷阱.md       0.1mil 单位 + 不翻 Y 的实测依据
   CLI使用说明.md         CLI 完整说明
-  演示视频脚本.md        2 分 30 秒分镜
+  演示视频脚本.md        v3 脚本（8 个 AI 生成镜头 · 53s · 大众向）
 scripts/
   run-tests.mjs         一键测试
 ```
