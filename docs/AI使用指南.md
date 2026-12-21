@@ -180,6 +180,6 @@ solver{iterations,residual,converged,solveMs}, warnings[]
 | CLI 说明 | `docs/CLI使用说明.md` |
 | 规则实现 + 文案 | `src/core/diagnostics.ts` |
 | IR / 多层 IR / 密度 | `src/core/ir.ts`、`src/core/multi-ir.ts`、`src/core/current.ts`、`src/core/fvm.ts` |
-| EDA 扩展（人用菜单） | `release/copper-physics_v1.10.0.eext` |
+| EDA 扩展（人用菜单） | `release/copper-physics_v1.11.0.eext` |
 | 实测数据（两块真实板）| `docs/新板实测-扫码枪V1.4.md`、`docs/真实板实测报告.md` |
 | 演示视频 | 工作区 `CopperPhysics-演示视频.mp4`（1:20）|

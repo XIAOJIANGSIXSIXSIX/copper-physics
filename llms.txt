@@ -2,6 +2,13 @@
 
 > PCB 铜箔电学体检：DRC 之后的第一道电学筛查。
 > 给 AI 结构化诊断 + 修法：读 JSON → 改板 → 重跑验证。
+> **这是给 AI 用的工具** —— 用户只要问一句「我这板子行吗？」，AI 负责看懂并照着 fix 改。
+
+## 三种接入方式
+
+- **MCP server**: `node mcp/server.mjs` → 7 个工具（copper_physics_analyze / fix_plan / budget / ir / ir_multi / density / info）；见 mcp/README.md
+- **CLI**: `node build/cli.mjs fixplan board.eprj3 -f json -q`
+- **Agent Skill**: `skills/copper-physics/SKILL.md`
 
 ## 快速开始
 
@@ -11,6 +18,7 @@
 
 ## 核心命令（Node ≥ 20）
 
+    node build/cli.mjs fixplan board.eprj3 -f json -q    # 修复计划（按 error→warning→info 排序，带 priority）
     node build/cli.mjs analyze board.eprj3 -f json -q     # 结构诊断 → findings[].fix
     node build/cli.mjs budget  board.eprj3 -f json -q     # 电流预算（给 -i 用）
     node build/cli.mjs ir       board.eprj3 -n 3V3 -i 0.354 -f json -q
@@ -23,6 +31,7 @@
 ## JSON 关键字段
 
 analyze: counts{error,warning,info}, findings[]{ruleId,severity,title,detail,measured,expected,fix,targets}
+fixplan: counts, plan[]{priority,severity,ruleId,title,fix,measured,expected,targets}, next
 ir: ok, net, currentA, maxDropV, dropPercent, resistanceOhm, sources, sinks, grid, solver{iterations,residual,converged}, warnings
 ir-multi: 同上 + layerCount, totalNodes, viaCount, skippedVias, layers[]
 density: maxDensity, minWidthMil, estimatedTempRiseC, hotspotCount, warnings

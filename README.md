@@ -227,7 +227,7 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 
 ---
 
-## 验证：556 个测试全通过
+## 验证：583 个测试全通过
 
 | 套件 | 数量 | 内容 |
 |---|---|---|
@@ -252,7 +252,7 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 | eprj3 | 43 | eprj3 适配器（官方格式 + 盲埋孔层范围）|
 | cli | 35 | CLI 端到端（退出码 + 解析解对照）|
 
-**CI 三项全绿**：类型检查 0 错 / lint 0 错 / 556 测试全过。
+**CI 三项全绿**：类型检查 0 错 / lint 0 错 / 583 测试全过。
 
 ### 核心证据：解析解与收敛性
 
@@ -364,7 +364,7 @@ PCB 图元用**笛卡尔坐标系（Y 向上）**，必须翻转 Y。
 ```bash
 npm install
 npm run build      # 产物: build/dist/copper-physics_v<version>.eext
-npm test           # 跑全部 556 个测试
+npm test           # 跑全部 583 个测试
 ```
 
 ### 目录结构
