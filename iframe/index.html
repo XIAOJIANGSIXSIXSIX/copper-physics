@@ -215,7 +215,7 @@
 	</head>
 	<body>
 		<div class="header">
-			<h1>压降热力图</h1>
+			<h1 id="pageTitle">压降热力图</h1>
 			<div class="meta" id="meta">
 				<span>等待数据…</span>
 			</div>
@@ -228,7 +228,8 @@
 				<div class="empty" id="empty" style="display: none">
 					还没有仿真结果。<br /><br />
 					请先在 PCB 编辑器中运行<br />
-					<code>Copper Physics → ③ IR Drop 压降分析</code>
+					<code>Copper Physics → ③ IR Drop 压降分析</code><br />
+					或 <code>⑤ 电流密度与热点</code>
 				</div>
 			</div>
 
@@ -240,13 +241,13 @@
 				<div class="legend">
 					<div class="legend-bar"></div>
 					<div class="legend-labels">
-						<span>0V（汇）</span>
+						<span id="legendMin">0V（汇）</span>
 						<span id="legendMax">最大</span>
 					</div>
 				</div>
 
 				<h2>说明</h2>
-				<div style="font-size: 11px; color: #888; line-height: 1.6">
+				<div id="desc" style="font-size: 11px; color: #888; line-height: 1.6">
 					颜色表示电压高低。<b style="color: #4fc3f7">蓝</b>=接近汇点（低），<b style="color: #e65100">橙红</b>=压降最大处。<br />
 					鼠标悬停可查看具体数值。
 				</div>
@@ -337,6 +338,16 @@
 
 				const { nx, ny } = payload;
 				const isCurrentMode = payload.mode === 'current';
+
+				// 标题 / 图例 / 说明随模式切换。
+				// （修复 v1.9.1 实测问题：电流密度模式下仍显示「压降热力图」「0V（汇）」）
+				const pageTitle = isCurrentMode ? '电流密度热力图' : '压降热力图';
+				document.title = `Copper Physics · ${pageTitle}`;
+				document.getElementById('pageTitle').textContent = pageTitle;
+				document.getElementById('legendMin').textContent = isCurrentMode ? '低密度' : '0V（汇）';
+				document.getElementById('desc').innerHTML = isCurrentMode
+					? '颜色表示电流密度高低。<b style="color: #4fc3f7">蓝</b>=电流密度低，<b style="color: #e65100">橙红</b>=电流密度最高（最窄处）。<br />鼠标悬停可查看具体数值。'
+					: '颜色表示电压高低。<b style="color: #4fc3f7">蓝</b>=接近汇点（低），<b style="color: #e65100">橙红</b>=压降最大处。<br />鼠标悬停可查看具体数值。';
 
 				// 画布尺寸：每格 4 像素（足够看清，又不会太大）
 				scale = Math.max(1, Math.floor(Math.min(800 / nx, 640 / ny)));

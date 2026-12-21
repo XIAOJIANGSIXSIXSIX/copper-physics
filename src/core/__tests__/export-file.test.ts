@@ -111,17 +111,19 @@ console.log('导出功能回归测试');
 console.log('='.repeat(70));
 
 // ============================================================
-console.log('\n[1] Node 环境（无 DOM）→ 走 fileSystem 方式');
+console.log('\n[1] 首选 saveFile（系统「另存为」对话框）→ 不再看 document 是否存在');
 {
 	const { fake, calls } = makeFakeEda({ saveFile: 'ok', saveFileToFileSystem: 'ok' });
 
 	const r = await withFakeEda(fake, () =>
 		exportTextFile('# 测试报告', 'report.md', 'text/markdown', '诊断报告'));
 
-	// Node 里 document 是 undefined，所以跳过 saveFile（它会弹对话框但没人点）
-	assertEqual(r.method, 'fileSystem', '★ 无 DOM 时用 fileSystem');
-	assertTrue(calls.includes('saveFileToFileSystem'), '调用了 saveFileToFileSystem');
-	assertTrue(!!r.savedPath, '返回了保存路径');
+	// ★ 2026-12-21：EDA 扩展沙箱里 document 也是 undefined，
+	//   旧逻辑 `typeof document !== 'undefined'` 会把 saveFile 永久跳过。
+	//   现在无条件先试 saveFile（会弹原生另存为窗口）。
+	assertEqual(r.method, 'saveFile', '★ 首选 saveFile（系统保存框）');
+	assertTrue(calls.includes('saveFile'), '调用了 saveFile');
+	assertTrue(!calls.includes('saveFileToFileSystem'), '成功时不写虚拟文件系统');
 	assertTrue(r.message.includes('report.md'), '提示里含文件名');
 }
 
@@ -238,7 +240,8 @@ console.log('\n[7] 小文件降级时完整显示');
 // ============================================================
 console.log('\n[8] 可写目录探测有缓存（不会每次都试写）');
 {
-	const { fake, calls } = makeFakeEda({ saveFileToFileSystem: 'ok', docPath: '' });
+	// saveFile 抛错 → 才会走 fileSystem 探测路径（测试缓存）
+	const { fake, calls } = makeFakeEda({ saveFile: 'throw', saveFileToFileSystem: 'ok', docPath: '' });
 
 	await withFakeEda(fake, async () => {
 		await exportTextFile('a', 'a.md', 'text/markdown', 'A');

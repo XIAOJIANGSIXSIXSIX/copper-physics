@@ -38,8 +38,43 @@ import { serializeSnapshot } from './core/snapshot-io';
 /** 缓存最近一次快照，避免重复读取（读一遍板子约 400ms） */
 // cachedSnapshot / cachedReport 已迁移到 getState()（globalThis）
 
+/**
+ * 注册顶部菜单。
+ *
+ * 踩坑记录（2026-12-21）：
+ *   extension.json 里写了 headerMenus，扩展管理器里也打开了「显示在顶部菜单」，
+ *   但 PCB 视图的菜单栏里始终看不到 Copper Physics。
+ *   对比官方 EDA Agent Connector 的打包代码才发现：EDA 4.1.x 并不会只凭 extension.json
+ *   的 headerMenus 就把菜单渲染出来，扩展必须在激活后主动调用
+ *   `eda.sys_HeaderMenu.insertHeaderMenus(headerMenus)`。
+ *   而且激活时编辑器壳可能还没就绪，所以参照它的做法：延迟重试几次（幂等，按 id 合并）。
+ */
+const HEADER_MENU_RETRY_DELAYS_MS = [0, 1000, 3000, 8000];
+let headerMenuRegisterStarted = false;
+
+async function registerHeaderMenus(): Promise<void> {
+	if (headerMenuRegisterStarted)
+		return;
+	headerMenuRegisterStarted = true;
+	let registered = false;
+	for (const wait of HEADER_MENU_RETRY_DELAYS_MS) {
+		if (wait > 0)
+			await safeDelay(wait);
+		try {
+			await eda.sys_HeaderMenu.insertHeaderMenus(extensionConfig.headerMenus);
+			registered = true;
+		}
+		catch (err) {
+			console.warn('[CopperPhysics] 顶部菜单注册失败：', err);
+		}
+	}
+	if (registered)
+		console.log('[CopperPhysics] 顶部菜单已注册');
+}
+
 export function activate(_status?: string, _arg?: string): void {
-	// 激活时不做事，等用户主动触发
+	// 激活时注册顶部菜单（否则菜单栏里看不到入口）
+	void registerHeaderMenus();
 }
 
 export function about(): void {
@@ -806,7 +841,7 @@ async function runIRSolve(net: string, currentA: number): Promise<void> {
 
 		const msg = buildIRReport(result);
 		eda.sys_Dialog.showInformationMessage(
-			result.ok ? `${msg}\n\n热力图已就绪，可运行「⑥ 查看热力图」。` : msg,
+			result.ok ? `${msg}\n\n热力图已就绪，可运行「⑦ 查看热力图」。` : msg,
 			'IR Drop 分析结果',
 		);
 	}
@@ -822,7 +857,7 @@ async function runIRSolve(net: string, currentA: number): Promise<void> {
  * ★ 为什么必须这样：
  *   扩展的菜单回调可能被平台重新绑定到新的闭包，
  *   模块级变量在不同菜单调用之间【不保证共享】。
- *   实测：③ 跑完设了 lastIRResult，点 ⑥ 查看热力图时它变成 null。
+ *   实测：③ 跑完设了 lastIRResult，点 ⑦ 查看热力图时它变成 null。
  *
  *   globalThis 是真正跨调用持久的（已实测验证：count 从 1 递增到 3）。
  *   所以把所有跨菜单共享的状态都挂在上面。
@@ -1026,7 +1061,7 @@ function askCurrentDensity(net: string): void {
 					for (const w of result.warnings) L.push(`· ${w}`);
 				}
 				L.push('');
-				L.push('热力图已就绪，可运行「⑥ 查看热力图」。');
+				L.push('热力图已就绪，可运行「⑦ 查看热力图」。');
 
 				eda.sys_Dialog.showInformationMessage(L.join('\n'), '电流密度分析');
 			}
@@ -1269,13 +1304,15 @@ export async function openHeatmap(): Promise<void> {
 			return;
 		}
 
+		// 热力图窗口标题跟着当前数据模式走（v1.9.2：电流密度模式别再叫「压降热力图」）
+		const heatTitle = getState().heatmap?.mode === 'current' ? '电流密度热力图' : '压降热力图';
 		const opened = await eda.sys_IFrame.openIFrame(
 			'/iframe/index.html',
 			980,
 			700,
 			'copperPhysicsHeatmap',
 			{
-				title: '压降热力图',
+				title: heatTitle,
 				maximizeButton: true,
 				minimizeButton: true,
 			},

@@ -163,7 +163,10 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 
 1. 下载 `release/copper-physics_v*.eext`
 2. EasyEDA Pro → 高级 → 扩展管理器 → 导入
-3. 打开任意 PCB 文档
+3. 在扩展管理器 → 已安装 → Copper Physics → **配置** 里勾上
+   **「允许外部交互」**与 **「显示在顶部菜单」**（本地导入默认是关的；升级会重置）
+4. 重启 EDA，打开任意 PCB 文档 → 点顶栏最右侧的 **「更多」溢出箭头**（导出(R) 右边）
+   → **Copper Physics** → 14 个菜单项
 
 ### 使用流程
 
@@ -173,9 +176,13 @@ node build/cli.mjs analyze board.eprj3 || exit 1
 ③ IR Drop 压降（只算一层）  → 选网络 + 输入电流 → 该层压降
 ④ IR Drop 压降（全层并联）  → 选网络 + 输入电流 → 所有层一起算（推荐）
 ⑤ 电流密度与热点            → 选网络 + 输入电流 → 窄颈位置 + 温升
-⑥ 查看热力图                → 可视化⑦ 导出 IR Drop 报告         → Markdown
-⑧ 定位问题                  → 跳转到画布位置
-⑨ 导出诊断报告              → Markdown
+⑥ 电流预算（自动提取）      → 从器件属性估算各网络电流
+⑦ 查看热力图                → 压降 / 电流密度可视化（IFrame）
+⑧ 导出 IR Drop 报告         → 弹系统「另存为」→ Markdown
+⑨ 定位问题                  → 选一条诊断 → 跳转到画布位置
+⑩ 导出诊断报告              → 弹系统「另存为」→ Markdown
+⑪ 导出板级快照（给 CLI 用） → 弹系统「另存为」→ JSON
+⚡ 最简扫描（不用 captureBoard） / ⚠ 诊断模式（卡住时用） / 关于
 ```
 
 **③ 和 ④ 的区别**：

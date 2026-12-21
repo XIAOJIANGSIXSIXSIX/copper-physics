@@ -45,8 +45,19 @@
  * `saveFile` 会**弹系统保存对话框**，用户自己选位置 ——
  * 这样才能真正把文件交到用户手上。
  *
- * 它在 invoke/CLI 环境里没用（无 DOM，弹不出对话框），
- * 但在扩展 UI 环境里是正常的。
+ * ### ★ 2026-12-21 实测：不能用 `typeof document` 判断「是否在 UI 环境」
+ *
+ * 扩展沙箱里 `document` 被平台显式置为 `undefined`（`window` 也一样），
+ * 所以旧代码的 `hasDom = typeof document !== 'undefined'` 在扩展里恒为 false，
+ * `saveFile` 永远被跳过 —— 用户每次导出都只得到「写进虚拟文件系统」的提示，
+ * 提示里还说「再点一次导出会弹系统保存框」，但再点多少次都不会弹。
+ *
+ * 实测（从扩展上下文直接调 `eda.sys_FileSystem.saveFile(file, name)`）：
+ * 会弹原生「另存为」窗口（Electron 窗口），用户选位置并保存后，
+ * 文件真的出现在磁盘上（内容正确）。
+ *
+ * 所以：**无条件先试 `saveFile`**；在没有对话框的环境（CLI/invoke）它会抛错，
+ * 自动降级到虚拟文件系统 → 手动复制。
  *
  * ## 降级链
  *
@@ -154,26 +165,24 @@ export async function exportTextFile(
 
 	// ---- 方式 1：saveFile（弹系统保存对话框）----
 	//
-	// 判断「是否在扩展 UI 环境」：看有没有 DOM。
-	// invoke 环境下 document 是 undefined，此时弹不出对话框，直接跳过。
-	const hasDom = typeof document !== 'undefined';
+	// ★ 不要用 `typeof document` 判断 UI 环境：扩展沙箱里 document 是 undefined，
+	//   但 saveFile 仍然可用（实测会弹原生另存为窗口并真的落盘）。
+	//   无条件先试；CLI/invoke 没有对话框环境时它会抛错 → 走降级。
+	try {
+		const file = new File([content], fileName, { type: mimeType });
+		await fs.saveFile(file, fileName);
 
-	if (hasDom) {
-		try {
-			const file = new File([content], fileName, { type: mimeType });
-			await fs.saveFile(file, fileName);
-
-			return {
-				method: 'saveFile',
-				message:
-					`${title}已交给系统保存对话框（${sizeKB}KB）。\n\n`
-					+ `文件名：${fileName}\n\n`
-					+ `请在弹出的对话框里选择保存位置。`,
-			};
-		}
-		catch {
-			/* 继续降级 */
-		}
+		return {
+			method: 'saveFile',
+			message:
+				`${title}已交给系统「另存为」对话框（${sizeKB}KB）。\n\n`
+				+ `文件名：${fileName}\n\n`
+				+ `请在对话框里选择保存位置并点「保存」。\n`
+				+ `（如果没有看到对话框，它可能被别的窗口挡住了。）`,
+		};
+	}
+	catch {
+		/* 继续降级 */
 	}
 
 	// ---- 方式 2：saveFileToFileSystem（写进 EDA 虚拟文件系统）----
