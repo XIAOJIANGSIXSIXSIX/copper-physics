@@ -97,6 +97,7 @@ Copper Physics CLI — PCB 铜箔电学分析（脱离编辑器）
 
 命令:
   analyze   结构诊断（去耦距离 / 铺铜 / 层冲突 / 网络割裂）
+  fixplan   修复计划（按 error→warning→info 排序，给 AI 照着改）
   ir        IR Drop 压降分析（单层）
   ir-multi  IR Drop 压降分析（全层并联）
   density   电流密度与热点分析
@@ -293,6 +294,58 @@ function cmdAnalyze(board: BoardSnapshot, opts: CliOptions): number {
 		for (const w of board.warnings) console.log(`  · ${w}`);
 	}
 
+	return report.counts.error > 0 ? EXIT_FINDINGS : EXIT_OK;
+}
+
+/**
+ * 命令：fixplan —— 给 AI 的「修复计划」：按 error → warning → info 排序，
+ * 每条带 ruleId / measured / expected / fix / targets，改完重跑 analyze 验证。
+ */
+function cmdFixPlan(board: BoardSnapshot, opts: CliOptions): number {
+	const t0 = Date.now();
+	const report = runDiagnostics(board);
+	const elapsed = Date.now() - t0;
+	const order: Record<string, number> = { error: 0, warning: 1, info: 2 };
+	const sorted = [...report.findings].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
+
+	if (opts.format === 'json') {
+		console.log(JSON.stringify({
+			project: board.projectName,
+			document: board.documentName,
+			durationMs: elapsed,
+			counts: report.counts,
+			plan: sorted.map((f, i) => ({
+				priority: i + 1,
+				severity: f.severity,
+				ruleId: f.ruleId,
+				title: f.title,
+				fix: f.fix,
+				measured: f.measured,
+				expected: f.expected,
+				targets: f.targets,
+			})),
+			next: '按 priority 顺序改（先 error），改完重跑 analyze：counts.error 下降才算修好。',
+		}, null, 2));
+		return report.counts.error > 0 ? EXIT_FINDINGS : EXIT_OK;
+	}
+
+	console.log('='.repeat(66));
+	console.log(`Copper Physics 修复计划 — ${board.projectName} / ${board.documentName}`);
+	console.log('='.repeat(66));
+	console.log('');
+	console.log(`共 ${sorted.length} 条 · error ${report.counts.error} / warning ${report.counts.warning} / info ${report.counts.info}（${elapsed}ms）`);
+	console.log('');
+	if (sorted.length === 0)
+		console.log('✓ 没有需要处理的问题');
+	sorted.forEach((f, i) => {
+		console.log(`${i + 1}. [${f.severity}] ${f.title}`);
+		console.log(`   规则 ${f.ruleId}${f.measured ? ` · 实测 ${f.measured}` : ''}${f.expected ? ` / 期望 ${f.expected}` : ''}`);
+		console.log(`   → ${f.fix}`);
+		if (f.targets && f.targets.length > 0)
+			console.log(`   对象：${f.targets.join(', ')}`);
+		console.log('');
+	});
+	console.log('改完重跑 analyze：counts.error 下降才算修好。');
 	return report.counts.error > 0 ? EXIT_FINDINGS : EXIT_OK;
 }
 
@@ -677,6 +730,8 @@ async function main(): Promise<number> {
 		case 'analyze':
 		case 'scan':
 			return cmdAnalyze(board, opts);
+		case 'fixplan':
+			return cmdFixPlan(board, opts);
 		case 'ir':
 			return await cmdIr(board, opts);
 		case 'ir-multi':

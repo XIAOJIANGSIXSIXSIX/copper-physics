@@ -1,7 +1,7 @@
 {
 	"name": "copper-physics",
 	"type": "module",
-	"version": "1.10.1",
+	"version": "1.11.0",
 	"description": "Copper Physics — 在编辑器内分析 PCB 铜箔的电学行为",
 	"license": "MIT",
 	"keywords": [
@@ -28,6 +28,7 @@
 		"test:real": "node build/real.mjs",
 		"build:cli": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --outfile=build/cli.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
 		"cli": "node build/cli.mjs",
+		"mcp": "node mcp/server.mjs",
 		"build:demo": "esbuild src/cli/demo.ts --bundle --platform=node --format=esm --outfile=build/demo.mjs --log-level=error --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
 		"demo": "node build/demo.mjs",
 		"build:diag": "esbuild src/cli/diagnose.ts --bundle --platform=browser --format=iife --global-name=CPDiag --outfile=build/diag.js --log-level=error",

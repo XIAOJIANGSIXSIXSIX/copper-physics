@@ -8,6 +8,16 @@
 
 ---
 
+## 0. 三种接入方式（挑一个）
+
+| 方式 | 怎么接 |
+|---|---|
+| **MCP server**（最省事）| `node mcp/server.mjs` → 7 个工具：`copper_physics_analyze` / `fix_plan` / `budget` / `ir` / `ir_multi` / `density` / `info`。配置见 [mcp/README.md](../mcp/README.md) |
+| **CLI**（最通用）| `node build/cli.mjs fixplan board.eprj3 -f json -q` |
+| **Agent Skill** | 把 [skills/copper-physics/SKILL.md](../skills/copper-physics/SKILL.md) 放进你的 skills 目录 |
+
+---
+
 ## 1. 什么时候该用
 
 - 用户说「我的板子 DRC 过了，但电源/去耦/铺铜有没有隐患？」
@@ -27,6 +37,9 @@
 # ① 结构诊断（先跑这个）
 node build/cli.mjs analyze  board.eprj3              -f json -q
 node build/cli.mjs analyze  board-snapshot.json      -f json -q
+
+# ①′ 修复计划（按 error→warning→info 排序，带 priority）
+node build/cli.mjs fixplan  board.eprj3              -f json -q
 
 # ② 电流预算 → 告诉你去耦/电源网络大概要多大电流
 node build/cli.mjs budget   board.eprj3              -f json -q

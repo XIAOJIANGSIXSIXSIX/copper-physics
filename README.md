@@ -7,6 +7,20 @@
 
 ---
 
+## 这不是给人用的工具 —— 是给 AI 用的
+
+**用户只需要问一句「我这板子行吗？」—— AI 负责看懂，并按 `fix` 字段去改。**
+
+- 每条诊断都带 `ruleId / severity / measured / expected / fix / targets` —— 对人是建议，对 AI 是可执行指令
+- **MCP server**：`node mcp/server.mjs` → 7 个工具，Claude Desktop / Cursor 直接接（见 [mcp/README.md](mcp/README.md)）
+- **CLI**：`node build/cli.mjs fixplan board.eprj3 -f json -q` —— 按优先级排序的修复计划
+- **Skill**：把 [skills/copper-physics/SKILL.md](skills/copper-physics/SKILL.md) 丢给你的 Agent
+- 手册：[docs/AI使用指南.md](docs/AI使用指南.md) · [llms.txt](llms.txt)
+
+工作流：`fixplan` → 照 `fix` 改 → 重跑 `analyze` 看 `counts.error` 有没有降 → 电学 `budget → ir / ir-multi → density`。
+
+---
+
 > **真实板实测**：在一块 DRC 全绿、已下单打样的 Ø50mm 六层板上，
 > 3 毫秒内报出 11 条 DRC 不检查的问题（最严重：去耦电容距 IC 464mil，标准是 100mil）。
 > 详见 [docs/真实板实测报告.md](docs/真实板实测报告.md)

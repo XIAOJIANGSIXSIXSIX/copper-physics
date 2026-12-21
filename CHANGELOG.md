@@ -7,6 +7,22 @@
 
 ---
 
+## [1.11.0] - 2026-12-21
+
+**AI 优先（AI-first）：让「别人的 AI」直接接入 —— MCP server + Skill + `fixplan`。**
+
+用户只需要问一句「我这板子行吗？」—— AI 负责看懂，并按 `fix` 字段去改。
+
+- **`mcp/server.mjs`**：零依赖 stdio MCP server（JSON-RPC 2.0），暴露 7 个工具：
+  `copper_physics_analyze` / `fix_plan` / `budget` / `ir` / `ir_multi` / `density` / `info`；
+  `initialize` 带 `instructions`（告诉 AI 怎么用 + 三条红线）。Claude Desktop / Cursor 直接接。
+- **`skills/copper-physics/SKILL.md`**：Agent Skill 文件（frontmatter + 何时用 / 怎么调 / 五条规则 / 工作流 / 红线）。
+- **CLI `fixplan` 子命令**：按 error→warning→info 排序的修复计划（`priority / ruleId / measured / expected / fix / targets`）。
+- README 顶部改成 **「这不是给人用的工具 —— 是给 AI 用的」**；`mcp/README.md`；`npm run mcp`。
+- 测试：MCP 端到端（initialize → tools/list → fix_plan → ir_multi → info）通过。
+
+---
+
 ## [1.10.1] - 2026-12-21
 
 **epru 焊盘映射解开了 —— `.epru`「零导出」路径补上焊盘（196/196 与 captureBoard 真值一致）。**
