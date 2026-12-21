@@ -49,7 +49,8 @@ import type { Grid } from './fvm';
 import type { BoardSnapshot, ViaInfo } from './types';
 import { yieldToEventLoop } from './async-util';
 import { extractCopperPolygons } from './copper-extract';
-import { assembleEdges, nearestCopperNodes, nodesInRect, rasterize } from './fvm';
+import { assembleEdges, findCopperCellNear, nearestCopperNodes, nodesInRect, rasterize } from './fvm';
+import { autoPickEndpoints, findPadByKey } from './ir';
 import { applyDirichlet, LaplacianBuilder, solvePCG } from './solver';
 import { viaResistance } from './types';
 
@@ -366,46 +367,37 @@ export async function solveMultiLayerIRDrop(
 		}
 
 		// 找出该过孔位置落在哪些层的铜内
-		const hitLayers: number[] = [];
+		//
+		// ★ 7.87mil 的格心采样会漏掉 10mil 斜走线：过孔「几何上在铜内、格心不在铜」。
+		//   实测扫码枪 +3V3 的 4 个过孔里有 3 个这样 → 层间连接漏掉 → 源节点不接地。
+		//   所以精确格不是铜时，在过孔半径内吸附到最近的同网铜格。
+		const snapRadius = Math.max(gridMil * 2, (via.diameterMil ?? 0) / 2 + gridMil);
+		const hit: Array<{ layerId: number; local: number }> = [];
 		for (const layerId of activeLayers) {
 			const grid = grids.get(layerId)!;
-			const ix = Math.floor((via.x - grid.originX) / grid.gridMil);
-			const iy = Math.floor((via.y - grid.originY) / grid.gridMil);
-			if (ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny)
-				continue;
-			const local = iy * grid.nx + ix;
-			if (grid.copper[local])
-				hitLayers.push(layerId);
+			const local = findCopperCellNear(grid, via.x, via.y, snapRadius);
+			if (local >= 0)
+				hit.push({ layerId, local });
 		}
 
-		if (hitLayers.length < 2)
+		if (hit.length < 2)
 			continue; // 只连到一层，不算层间连接
 
 		// 相邻层之间连一条过孔电阻
 		// （跨多层的通孔按逐对连接处理，物理上等价于多个并联的短过孔）
-		for (let k = 0; k < hitLayers.length - 1; k++) {
-			const la = hitLayers[k];
-			const lb = hitLayers[k + 1];
-
-			const ga = grids.get(la)!;
-			const gb = grids.get(lb)!;
-
-			const ixa = Math.floor((via.x - ga.originX) / ga.gridMil);
-			const iya = Math.floor((via.y - ga.originY) / ga.gridMil);
-			const localA = iya * ga.nx + ixa;
-
-			const ixb = Math.floor((via.x - gb.originX) / gb.gridMil);
-			const iyb = Math.floor((via.y - gb.originY) / gb.gridMil);
-			const localB = iyb * gb.nx + ixb;
-
+		for (let k = 0; k < hit.length - 1; k++) {
+			const la = hit[k].layerId;
+			const lb = hit[k + 1].layerId;
 			const span = layerSpanThickness(snapshot, la, lb);
 			const rVia = viaResistanceForSpan(via, span, tempC);
 
 			if (Number.isFinite(rVia) && rVia > 0) {
-				builder.addResistor(globalIdx(la, localA), globalIdx(lb, localB), rVia);
-				connUnion(globalIdx(la, localA), globalIdx(lb, localB));
-				connHasEdge[globalIdx(la, localA)] = 1;
-				connHasEdge[globalIdx(lb, localB)] = 1;
+				const na = globalIdx(la, hit[k].local);
+				const nb = globalIdx(lb, hit[k + 1].local);
+				builder.addResistor(na, nb, rVia);
+				connUnion(na, nb);
+				connHasEdge[na] = 1;
+				connHasEdge[nb] = 1;
 				viaCount++;
 			}
 		}
@@ -421,43 +413,27 @@ export async function solveMultiLayerIRDrop(
 	// ---- 6. 源/汇 ----
 	await progress('设置边界条件', 65);
 
-	// 自动选源/汇（沿用旧逻辑：源=离板中心最远，汇=离源最远）
+	// 源/汇选择：与单层 ir 用同一套 autoPickEndpoints
+	// （连接器电源脚 → 电源 IC → 面积最大的焊盘；汇=离源最远的 IC 焊盘）
 	//
-	// ⚠️ 试过改用 ir.ts 的 autoPickEndpoints（连接器→电源IC→最大焊盘）：
-	//    在 SMARTBAND 上选出 J3.1→U6.9，多层网格里源节点落在不同连通块 → 反而失败。
-	//    多层网格的连通性受栅格采样影响（13 个铜块），选点逻辑不是根因。
-	//    这里先保留旧逻辑；源汇不连通时下面的前置检查会明确报错。
-	const pads = snapshot.pads.filter(p => p.net === options.net);
-	if (pads.length < 2)
-		return fail(`网络 ${options.net} 焊盘少于 2 个`);
+	// 旧逻辑是「离板中心最远 → 离它最远」，会选出 C14.1→U1.3 这种旁路端点，
+	// 跟 ③ 单层的结果（J6.6→U4.5）根本没法对比。
+	// 之前试过换 autoPickEndpoints，但当时多层网格被斜走线割裂成 11 块 → 选了也失败；
+	// 2026-12-21 修好对角连通 + 过孔吸附之后，端点统一为与 ③ 一致。
+	const ep = autoPickEndpoints(snapshot, options.net, options.sourcePads, options.sinkPads);
+	warnings.push(...ep.warnings);
+	if (ep.sources.length === 0 || ep.sinks.length === 0)
+		return fail(`网络 ${options.net} 找不到可用的源/汇焊盘`);
 
-	const cxc = (snapshot.outline.bbox.minX + snapshot.outline.bbox.maxX) / 2;
-	const cyc = (snapshot.outline.bbox.minY + snapshot.outline.bbox.maxY) / 2;
+	const srcPad = findPadByKey(snapshot, ep.sources[0], options.net);
+	const sinkPad = findPadByKey(snapshot, ep.sinks[0], options.net);
+	if (!srcPad)
+		return fail(`找不到源焊盘 ${ep.sources[0]}`);
+	if (!sinkPad)
+		return fail(`找不到汇焊盘 ${ep.sinks[0]}`);
 
-	const padKey = (p: any) =>
-		p.componentDesignator ? `${p.componentDesignator}.${p.padNumber}` : p.id;
-
-	let srcPad = pads[0];
-	let bestD = 0;
-	for (const p of pads) {
-		const d = Math.hypot(p.x - cxc, p.y - cyc);
-		if (d > bestD) {
-			bestD = d;
-			srcPad = p;
-		}
-	}
-	let sinkPad = pads[0];
-	let bestD2 = 0;
-	for (const p of pads) {
-		const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
-		if (d > bestD2) {
-			bestD2 = d;
-			sinkPad = p;
-		}
-	}
-
-	const sources = options.sourcePads ?? [padKey(srcPad)];
-	const sinks = options.sinkPads ?? [padKey(sinkPad)];
+	const sources = ep.sources;
+	const sinks = ep.sinks;
 
 	// 把焊盘坐标映射到全局节点组
 	//

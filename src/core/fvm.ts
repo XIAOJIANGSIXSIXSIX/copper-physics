@@ -168,6 +168,44 @@ export function assembleEdges(grid: Grid): Array<[number, number, number]> {
 		}
 	}
 
+	// ---- 8 邻接补充：只补「仅靠一个角接触」的对角相邻格 ----
+	//
+	// ★ 为什么需要（2026-12-21 扫码枪 V1.4 实测）：
+	//   10mil 宽、45° 的细走线在 7.87mil 栅格下会被采样成一串【只在对角相接的单格】。
+	//   只认 4 邻接时这串格子彼此不连通 → 整张网被误判「割裂成 N 个铜块」：
+	//     层15：35 块（其中 33 个是 1 格大的斜链）；层16：18 块；层1：9 块
+	//     源节点 3/52 找不到接地的汇 → 多层 IR 直接报错。
+	//   铜实际是连续的斜带，只是格心采样把它采成了阶梯。
+	//
+	// 只补「两个正交中间格都无铜」的对角对：
+	//   · 实心铜区（正交中间格有铜）不受影响 → 原有数值不变
+	//   · 对角对的电导取 g/√2：路径长 √2 倍，截面相同 → G = σ·t/√2
+	const gDiag = g / Math.SQRT2;
+	for (let iy = 0; iy < ny - 1; iy++) {
+		for (let ix = 0; ix < nx; ix++) {
+			const idx = iy * nx + ix;
+			if (!copper[idx])
+				continue;
+
+			// 右下 (iy+1, ix+1)
+			if (ix + 1 < nx) {
+				const diag = (iy + 1) * nx + (ix + 1);
+				const orthRight = iy * nx + (ix + 1);
+				const orthDown = (iy + 1) * nx + ix;
+				if (copper[diag] && !copper[orthRight] && !copper[orthDown])
+					edges.push([idx, diag, gDiag]);
+			}
+			// 左下 (iy+1, ix-1)
+			if (ix > 0) {
+				const diag = (iy + 1) * nx + (ix - 1);
+				const orthLeft = iy * nx + (ix - 1);
+				const orthDown = (iy + 1) * nx + ix;
+				if (copper[diag] && !copper[orthLeft] && !copper[orthDown])
+					edges.push([idx, diag, gDiag]);
+			}
+		}
+	}
+
 	return edges;
 }
 
@@ -182,6 +220,47 @@ export function pointToNode(grid: Grid, x: number, y: number): number {
 		return -1;
 	const idx = iy * grid.nx + ix;
 	return grid.copper[idx] ? idx : -1;
+}
+
+/**
+ * 找到离 (x, y) 最近的铜格（优先精确格）
+ *
+ * ★ 为什么需要（2026-12-21 扫码枪 V1.4 实测）：
+ *   7.87mil 的格心采样会漏掉 10mil 宽的 45° 斜走线。
+ *   4 个 +3V3 过孔里有 3 个「几何上在铜内、格心却不在铜」→ 层间连接漏掉 → 源节点不接地。
+ *   精确格不是铜时，在 radiusMil 内找最近的同网铜格（按格心到该点的距离）。
+ * 返回 local index；找不到返回 -1。
+ */
+export function findCopperCellNear(grid: Grid, x: number, y: number, radiusMil: number): number {
+	const ix0 = Math.floor((x - grid.originX) / grid.gridMil);
+	const iy0 = Math.floor((y - grid.originY) / grid.gridMil);
+	if (ix0 >= 0 && ix0 < grid.nx && iy0 >= 0 && iy0 < grid.ny && grid.copper[iy0 * grid.nx + ix0])
+		return iy0 * grid.nx + ix0;
+
+	const r = Math.max(1, Math.ceil(radiusMil / grid.gridMil));
+	let best = -1;
+	let bestD = Infinity;
+	for (let dy = -r; dy <= r; dy++) {
+		const iy = iy0 + dy;
+		if (iy < 0 || iy >= grid.ny)
+			continue;
+		for (let dx = -r; dx <= r; dx++) {
+			const ix = ix0 + dx;
+			if (ix < 0 || ix >= grid.nx)
+				continue;
+			const local = iy * grid.nx + ix;
+			if (!grid.copper[local])
+				continue;
+			const cx = grid.originX + (ix + 0.5) * grid.gridMil;
+			const cy = grid.originY + (iy + 0.5) * grid.gridMil;
+			const d = Math.hypot(cx - x, cy - y);
+			if (d < bestD) {
+				bestD = d;
+				best = local;
+			}
+		}
+	}
+	return bestD <= radiusMil ? best : -1;
 }
 
 /**

@@ -18,6 +18,7 @@
 import type { Grid, GridOptions } from '../fvm';
 import {
 	assembleEdges,
+	findCopperCellNear,
 	pointToNode,
 	rasterize,
 } from '../fvm';
@@ -394,6 +395,85 @@ async function main(): Promise<void> {
 		assertTrue(nodeCount > 10000, '节点数量级与预期一致');
 		assertTrue(tRaster < 5000, `栅格化耗时可接受（${tRaster}ms）`);
 		assertTrue(edges.length > 0, '成功组装出边');
+	}
+
+	// ------------------------------------------------------------
+	// 测试：对角相邻的细斜走线 —— 4 邻接会断，补「仅角接触」的对角边后要连通
+	// （扫码枪 V1.4 实测回归：10mil 45° 斜走线在 7.87mil 栅格下被采成对角单格链）
+	// ------------------------------------------------------------
+	console.log('\n[斜走线] 仅对角相邻的格对 → 补对角边后应连成 1 块');
+	{
+		const gridMil = 7.87;
+		const half = 5 * Math.SQRT2; // 10mil 宽、45° 的斜带
+		const diag = {
+			outer: [[-half, 0], [200 - half, 200], [200 + half, 200], [half, 0]],
+		};
+		const grid = rasterize(
+			{ gridMil, thicknessMil: 1.37, bounds: { minX: -30, minY: -30, maxX: 230, maxY: 230 } },
+			[diag],
+		);
+		const { nx, ny, copper } = grid;
+		let copperCount = 0;
+		let cornerPairs = 0;
+		for (let iy = 0; iy < ny - 1; iy++) {
+			for (let ix = 0; ix < nx - 1; ix++) {
+				const a = iy * nx + ix;
+				if (!copper[a])
+					continue;
+				copperCount++;
+				const d = (iy + 1) * nx + ix + 1;
+				if (copper[d] && !copper[iy * nx + ix + 1] && !copper[(iy + 1) * nx + ix])
+					cornerPairs++;
+			}
+		}
+
+		// 并查集数连通块
+		const parent = new Int32Array(nx * ny);
+		for (let i = 0; i < parent.length; i++) parent[i] = i;
+		const find = (x: number): number => {
+			let r = x;
+			while (parent[r] !== r) {
+				parent[r] = parent[parent[r]];
+				r = parent[r];
+			}
+			return r;
+		};
+		for (const [a, b] of assembleEdges(grid)) {
+			const ra = find(a);
+			const rb = find(b);
+			if (ra !== rb)
+				parent[ra] = rb;
+		}
+		const roots = new Set<number>();
+		for (let i = 0; i < nx * ny; i++) {
+			if (copper[i])
+				roots.add(find(i));
+		}
+
+		console.log(`    斜带铜格 ${copperCount} 个，仅对角相邻对 ${cornerPairs} 对，连通块 ${roots.size}`);
+		assertTrue(copperCount > 20, '斜带被栅格化出足够多铜格');
+		assertTrue(cornerPairs > 0, '斜带确实产生「仅对角相邻」的格对（4 邻接会断开）');
+		assertTrue(roots.size === 1, `★ 补对角边后斜带是 1 个连通块（实际 ${roots.size}）`);
+	}
+
+	// ------------------------------------------------------------
+	// 测试：过孔命中吸附 —— 格心没采到铜时，在半径内找最近的铜格
+	// ------------------------------------------------------------
+	console.log('\n[过孔吸附] 格心不在铜内 → findCopperCellNear 找到最近的铜格');
+	{
+		const gridMil = 7.87;
+		const bounds = { minX: 0, minY: 0, maxX: 78.7, maxY: 78.7 };
+		const grid = rasterize({ gridMil, thicknessMil: 1.37, bounds }, [
+			{ outer: [[0, 0], [78.7, 0], [78.7, 78.7], [0, 78.7]] },
+		]);
+		// 只留 (5,5) 这一格铜
+		for (let i = 0; i < grid.copper.length; i++) grid.copper[i] = i === 5 * 10 + 5 ? 1 : 0;
+		const cx = grid.originX + 5.5 * gridMil;
+		const cy = grid.originY + 5.5 * gridMil;
+		assertTrue(findCopperCellNear(grid, cx, cy, 20) === 5 * 10 + 5, '精确格是铜 → 直接返回该格');
+		// 往右偏 6mil：落在 (6,5) 格里（无铜），离 (5,5) 格心 7.87mil < 20
+		assertTrue(findCopperCellNear(grid, cx + 6, cy, 20) === 5 * 10 + 5, '偏到空格的 6mil 处 → 吸附回最近铜格');
+		assertTrue(findCopperCellNear(grid, cx + 6, cy, 5) === -1, '半径不够 → 不吸附，返回 -1');
 	}
 
 	// ------------------------------------------------------------

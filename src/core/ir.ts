@@ -163,7 +163,7 @@ export interface IRSolveResult {
  *
  * 这样选出来的才是真实的电源路径，而不是随便两个焊盘。
  */
-function autoPickEndpoints(
+export function autoPickEndpoints(
 	snapshot: BoardSnapshot,
 	net: string,
 	sourcePads?: string[],
@@ -300,7 +300,7 @@ function autoPickEndpoints(
 }
 
 /** 把 "U2.5" 形式的键解析成焊盘（返回完整信息，含尺寸供面积分配用） */
-function findPadByKey(
+export function findPadByKey(
 	snapshot: BoardSnapshot,
 	key: string,
 	net: string,
