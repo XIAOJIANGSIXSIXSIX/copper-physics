@@ -64,6 +64,16 @@
   （12mil 孔 / 1mil 镀层，通孔约 1mΩ 量级）串进路径；单层模型不含过孔 → 口径不同。
 - 测试 556 通过（+6 条新回归：斜走线对角连通、过孔吸附）；lint 0、tsc 0。
 
+### 演示视频 v2 + 面向 AI 的文档（同日）
+
+- **视频重做**：旧版 2:22、SAPI 机械音 → 新版 **1:20（79.8s）**、edge-tts 神经语音
+  （`zh-CN-YunxiNeural`，+20% 语速）+ 轻推镜 + 背景垫；7 页幻灯片重写、数字更新到 v1.10.0。
+  素材：`D:\tmp\video-cp\slides2.html`、`tts2.py`、`make_music.py`、`build_video2.py`；
+  脚本：`docs/演示视频脚本.md`（重写）。旧版备份 `CopperPhysics-演示视频-v1-2m22.mp4`。
+- **面向 AI Agent 的使用指南**：新增 `docs/AI使用指南.md` + 根目录 `llms.txt`，
+  README 加「给 AI Agent 用」段。核心：`analyze -f json` 的 `fix` 字段 → AI 照着改板 →
+  重跑验证；五条规则 / JSON 字段 / 常见问题速查 / 三条红线。
+
 ---
 
 ## [1.9.2] - 2026-12-21

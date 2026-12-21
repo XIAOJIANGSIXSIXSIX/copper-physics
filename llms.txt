@@ -1,0 +1,40 @@
+# Copper Physics — 铜箔电学仿真（给 LLM / AI Agent 的入口）
+
+> PCB 铜箔电学体检：DRC 之后的第一道电学筛查。
+> 给 AI 结构化诊断 + 修法：读 JSON → 改板 → 重跑验证。
+
+## 快速开始
+
+- 仓库: https://github.com/XIAOJIANGSIXSIXSIX/copper-physics
+- 详细 AI 手册: docs/AI使用指南.md
+- CLI 说明: docs/CLI使用说明.md
+
+## 核心命令（Node ≥ 20）
+
+    node build/cli.mjs analyze board.eprj3 -f json -q     # 结构诊断 → findings[].fix
+    node build/cli.mjs budget  board.eprj3 -f json -q     # 电流预算（给 -i 用）
+    node build/cli.mjs ir       board.eprj3 -n 3V3 -i 0.354 -f json -q
+    node build/cli.mjs ir-multi board.eprj3 -n 3V3 -i 0.354 -f json -q   # 全层并联
+    node build/cli.mjs density  board.eprj3 -n 3V3 -i 0.354 -f json -q
+
+退出码: 0 无 error / 1 有 error（可进 CI）/ 2 运行失败
+输入: .eprj3 工程文件，或 EDA 扩展「⑪ 导出板级快照」得到的快照 JSON
+
+## JSON 关键字段
+
+analyze: counts{error,warning,info}, findings[]{ruleId,severity,title,detail,measured,expected,fix,targets}
+ir: ok, net, currentA, maxDropV, dropPercent, resistanceOhm, sources, sinks, grid, solver{iterations,residual,converged}, warnings
+ir-multi: 同上 + layerCount, totalNodes, viaCount, skippedVias, layers[]
+density: maxDensity, minWidthMil, estimatedTempRiseC, hotspotCount, warnings
+
+## 五条规则
+
+pour-not-filled · layer-pour-conflict · decap-too-far · power-not-poured · net-fragmented
+（每条 finding 的 fix 字段就是修法；完整速查见 docs/AI使用指南.md）
+
+## 红线
+
+- ok:false 是建模/连通失败，不是数值结果
+- warnings 必须转述（读不到数据 / 未收敛 / 盲埋孔跳过…）
+- 精度 ±2~3%：只做相对比较、找最差位置；不是 PI 仿真的替代品
+- 改完要重跑验证，counts.error 没降就别说已修复
