@@ -171,42 +171,50 @@ for (;;) {
 - 6 个 PCB 段全部能定位
 - **走线 603 条、过孔 76 个、器件 38 个、铺铜 7 个 — 数量与 captureBoard 完全一致**
 - 走线坐标范围 `106~1680 × 107~1678` 与 captureBoard 一致
-- 铺铜 `POURED` 的 `path` 格式与 .epcb2 相同（可直接复用解析器）
+- ~~铺铜 `POURED` 的 `path` 格式与 .epcb2 相同~~ → **实测 epru 的 POURED 是 `pourFill[]` 形状、且和 POUR 没有 id 关联（见下「仍未解决」）**
 
-### ✗ 未解决：焊盘还原
+### ✓ 已解决：焊盘还原（2026-12-21）
 
-**问题**：需要 device → footprint 的映射链，实测对不上。
+**之前卡住的原因**：一直在找 device → footprint 的映射 —— 找错方向了。
+真正的映射链是 **ATTR 里的 `Footprint` 属性**：
 
-以 C1（10uF 电容）为例：
-
-| 数据 | 值 |
+| 步骤 | 数据 |
 |---|---|
-| COMPONENT | `x=465, y=727.38, angle=270, device=d042e43ff6dd3405` |
-| 真实焊盘（captureBoard）| `C1.1 (465.00, 754.90)` / `C1.2 (465.00, 699.80)`，尺寸 `31.5×35.4`，间距 `55.10` |
-| 器件 `d042...` 的 DEVICE 段 | 只有 1 条 META（LCSC 属性），**没有指向 footprint 的记录** |
-| PCB3 下 4 个 FOOTPRINT 段 | 焊盘 `(-157.48,0)` / `(-78.74,0)`，尺寸 `39×35`；另有 `(-39.37,0)`/`(39.37,0)` 尺寸 `63×47` |
+| ① 器件→封装 | PCB 段的 `ATTR { parentId: 器件id, key: "Footprint", value: "38af965a093985c3" }` → **value 就是 FOOTPRINT 段的 docUuid**（42/42 精确命中）|
+| ② 封装焊盘 | FOOTPRINT 段 `PAD { num, centerX, centerY, defaultPad{width,height}, padAngle, layerId, hole }` —— 局部坐标（mil）|
+| ③ 变换 | 板级 = comp.(x,y) + rotate(local, angle)（`transformLocalToBoard`）|
+| ④ 焊盘 id | `PAD_NET` 的 id 是 `["PAD_NET", compId, padNum, suffix]` → `data.padNet`；**焊盘 id = compId + suffix**（如 `0e44e1eafa0e0627e14`）|
+| ⑤ 位号 | `ATTR { parentId, key: "Designator" }` |
 
-**两处对不上**：
+**以 C1 验证**：COMPONENT `(465, 727.38, angle=-90)`；封装 `38af...` 的焊盘 `num1 (-27.56, 0) / num2 (+27.56, 0)`，`31.496×35.433`；
+旋转后 → `(465, 754.94) / (465, 699.82)` —— 与 captureBoard 真值 `(465, 754.90) / (465, 699.80)`、`31.5×35.4` 一致（间距 55.10 ✓）。
+之前拿 `EA_AGENT__P5F9357`（5 焊盘、±157.48）去对，当然对不上 —— 那是别的器件的封装。
 
-1. 尺寸：模板 `39×35` 或 `63×47`，真实 `31.5×35.4`
-2. 间距比例：`27.52/157.48 = 0.175`，而 `55.10/78.74 = 0.700` —— 两个比例不一致
+**三个容易踩的细节**：
 
-说明这些 FOOTPRINT 段是 PCB 里**嵌入的库副本**（供其它用途），
-不是 C1 实际用的那个封装模板。真实的 device→footprint 关联记录还没找到。
+1. **同号焊盘**：U1 的散热焊盘 9 个都叫 `"49"` —— 不能按 num 取 suffix（会撞成同一个 id）。
+   PAD_NET 记录顺序 = footprint 里 PAD 的顺序（`e113, e118, e119 … e125`）→ **按序分配**。
+2. **底层器件**：COMPONENT.layerId=2 的器件，其 footprint 里 layerId=1 的焊盘要映射成 **2**（通孔 12 不变）。
+3. **rotation 归一**：EasyEDA 里 -90 与 270 等价 → 归一到 `(-180, 180]`（captureBoard 用 -90）。
 
-**影响**：epru 路径目前只能读出**走线 / 过孔 / 铺铜 / 器件**，
-焊盘（`pads`）为空。这意味着：
+**实测**（SMARTBAND-C6 PCB3，doc `ae66d2b5285b7862`，index 1）：
+**196/196 焊盘逐字段一致**（x, y, width, height, rotation, layerId, net, componentDesignator, padNumber, isThroughHole）；38/38 器件一致。
+代码：`src/core/epru.ts` 的 `extractEpruPads()`（`readEpruBoard` / `readAllEpruBoards` 自动补焊盘）；
+测试：`src/core/__tests__/epru-pads.test.ts`（27 条，全过；全套 583 通过）。
 
-- ✓ 结构诊断里不依赖焊盘的规则可用（`pour-not-filled` / `layer-pour-conflict`）
-- ✗ 依赖焊盘的规则失效（`decap-too-far` / `power-not-poured`）
-- ✗ IR Drop 无法找到源汇（需要焊盘）
-- ✗ 电流预算无法归属网络（需要焊盘找电源网络）
+### ✗ 仍未解决：epru 的 POURED ↔ POUR 关联（2026-12-21）
 
-**结论**：**epru 路径还不够格替代快照导出。**
-当前推荐做法仍是：用扩展的 `captureBoard`（在线 API）读板，
-导出快照走 `saveFile`（已修复）。
+- epru 的 POURED 形状与 eprj3 不同：`data.pourFill = [{path, fill, strokeWidth, id}]`（不是 `data.path`）；
+- 且 POURED id（`["POURED","fa0bdfa88f205b0e"]`）**不等于** POUR id（`b6d8887a9fc55029`），
+  pourFill 的 `id` 也是随机 uuid —— 两者怎么关联还没找到。
+- 后果：epru 路径 `pours[].fillPolygons` 为空 → 7 条 `pour-not-filled` 误报 + `layer-pour-conflict` 等，
+  IR 也报「源或汇焊盘无法映射到铜节点」（铺铜铜没进来）。
 
-epru 路径保留作为**未来可选的「零导出」方案**，等焊盘映射解开再启用。
+**结论**：epru 路径现在能还原焊盘、能跑依赖焊盘的诊断（decap-too-far 9 条等），
+但铺铜与 IR 还不通 —— **仍然不能替代快照导出**。
+当前推荐做法仍是：用扩展的 `captureBoard`（在线 API）读板，导出快照走 `saveFile`（已修复）。
+
+epru 路径保留作为**未来可选的「零导出」方案**，等 POURED 关联解开再启用。
 
 ---
 

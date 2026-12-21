@@ -46,6 +46,7 @@ const suites = [
 	{ name: 'audit-fixes', desc: '审计 S5/S6/S9 修复回归' },
 	{ name: 'current-budget', desc: 'L4 电流预算（真实器件属性）' },
 	{ name: 'eprj3', desc: 'eprj3 适配器（官方格式）' },
+	{ name: 'epru-pads', desc: 'epru 焊盘还原（ATTR Footprint → FOOTPRINT 段 → 板级）' },
 	{ name: 'cli', desc: 'CLI 端到端（退出码 + 解析解对照）' },
 ];
 

@@ -7,6 +7,28 @@
 
 ---
 
+## [1.10.1] - 2026-12-21
+
+**epru 焊盘映射解开了 —— `.epru`「零导出」路径补上焊盘（196/196 与 captureBoard 真值一致）。**
+
+之前卡在「device → footprint 映射对不上」，其实找错了方向 —— 真正的映射是
+**PCB 段 ATTR 的 `Footprint` 属性**：
+`ATTR { parentId: 器件id, key: "Footprint", value: "38af965a093985c3" }`
+→ value 就是 FOOTPRINT 段的 docUuid（42/42 精确命中）。
+
+- `epru.ts` 新增 `extractEpruPads(epruText, pcbDocUuid)`：ATTR Footprint → FOOTPRINT 段 PAD
+  （局部坐标）→ `transformLocalToBoard` → 板级焊盘；`readEpruBoard` / `readAllEpruBoards` 自动补焊盘。
+- 焊盘 id = `compId + suffix`（来自 PAD_NET id `["PAD_NET", compId, padNum, suffix]`）→ 与 captureBoard 一致。
+- 三个细节：同号焊盘（U1 的 9 个散热焊盘都叫 "49"）按 PAD_NET 记录顺序分配 suffix；
+  底层器件焊盘 layerId 1→2；rotation 归一到 (-180, 180]。
+- 验证：SMARTBAND-C6 PCB3（doc `ae66d2b5285b7862`，index 1）
+  **196/196 焊盘逐字段一致**（x/y/宽高/旋转/层/网络/位号/焊盘号/通孔）、38/38 器件一致。
+- 测试：新增 `epru-pads` 套件（27 条）→ 全套 **583 通过**；lint 0、tsc 0。
+- **仍未解决**：epru 的 POURED 是 `pourFill[]` 形状、且与 POUR 无 id 关联 → 铺铜填充仍读不到，
+  IR 仍失败（epru 路径暂不能替代快照导出；详见 `docs/epru格式笔记.md`）。
+
+---
+
 ## [1.10.0] - 2026-12-21
 
 **多层 IR 不再「源与汇不连通」：斜走线被采成对角单格链 + 过孔格心漏采样。**

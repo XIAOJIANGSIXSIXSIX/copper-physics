@@ -174,6 +174,48 @@ function parseRecord(line: string): Eprj3Record | null {
 	};
 }
 
+export interface Eprj3Segment {
+	docType: string;
+	docUuid: string;
+	records: Eprj3Record[];
+}
+
+/**
+ * 把整份记录流切成文档段。
+ *
+ * 读板只要「一个 PCB 段」时用 `parseEprj3Text` 就够了；
+ * 但焊盘还原要跨段访问（PCB 段的 ATTR + 独立的 FOOTPRINT 段），所以需要全部段。
+ */
+export function parseEprj3Segments(raw: string): Eprj3Segment[] {
+	// 统一换行（官方要求 LF，但读的时候宽容一些）
+	const lines = raw.split(/\r?\n/);
+
+	const segments: Eprj3Segment[] = [];
+	let current: Eprj3Segment | null = null;
+
+	for (const line of lines) {
+		const rec = parseRecord(line);
+		if (!rec)
+			continue;
+
+		if (rec.type === 'DOCHEAD') {
+			// 新文档段开始
+			current = {
+				docType: String(rec.data.docType ?? ''),
+				docUuid: String(rec.data.uuid ?? ''),
+				records: [],
+			};
+			segments.push(current);
+			continue;
+		}
+
+		if (current)
+			current.records.push(rec);
+	}
+
+	return segments;
+}
+
 export function parseEprj3Text(
 	raw: string,
 	targetDocType = 'PCB',
@@ -185,32 +227,8 @@ export function parseEprj3Text(
 	/** 工程里所有文档段的信息（供调用方选） */
 	documents: Array<{ docType: string; docUuid: string }>;
 } {
-	// 统一换行（官方要求 LF，但读的时候宽容一些）
-	const lines = raw.split(/\r?\n/);
-
-	const documents: Array<{ docType: string; docUuid: string }> = [];
-	const segments: Array<{ docType: string; docUuid: string; records: Eprj3Record[] }> = [];
-
-	let current: (typeof segments)[number] | null = null;
-
-	for (const line of lines) {
-		const rec = parseRecord(line);
-		if (!rec)
-			continue;
-
-		if (rec.type === 'DOCHEAD') {
-			// 新文档段开始
-			const dt = String(rec.data.docType ?? '');
-			const du = String(rec.data.uuid ?? '');
-			current = { docType: dt, docUuid: du, records: [] };
-			segments.push(current);
-			documents.push({ docType: dt, docUuid: du });
-			continue;
-		}
-
-		if (current)
-			current.records.push(rec);
-	}
+	const segments = parseEprj3Segments(raw);
+	const documents = segments.map(s => ({ docType: s.docType, docUuid: s.docUuid }));
 
 	// 挑出目标文档段
 	//

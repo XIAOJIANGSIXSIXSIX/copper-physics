@@ -44,11 +44,13 @@
  * `DecompressionStream` + `getReader()` 逐块读。
  */
 
-import type { BoardSnapshot } from './types';
+import type { BoardSnapshot, PadInfo } from './types';
 import {
 	buildSnapshotFromRecords,
+	parseEprj3Segments,
 	parseEprj3Text,
 } from './eprj3';
+import { transformLocalToBoard } from './epru-pads';
 
 /** zip 里的一个条目 */
 interface ZipEntry {
@@ -239,6 +241,222 @@ export async function listEpruPcbs(file: File): Promise<{
 }
 
 /**
+ * 从 epru 还原焊盘（2026-12-21 解开的映射链）
+ *
+ * `.epru` 的 PCB 段里**没有 PAD 行** —— 焊盘几何在独立的 FOOTPRINT 段里（局部坐标）。
+ * 实测（SMARTBAND-C6，42/42 器件全部命中、与 captureBoard 真值逐焊盘一致）：
+ *
+ *   1. 映射：PCB 段的 `ATTR { parentId: 器件id, key: "Footprint", value: "38af..." }`
+ *      → value 就是 FOOTPRINT 段的 docUuid。**不是** device→footprint。
+ *   2. 几何：FOOTPRINT 段的 `PAD { num, centerX, centerY, defaultPad{width,height},
+ *      padAngle, layerId, hole }` —— 相对封装原点的局部坐标（mil）。
+ *   3. 变换：板级 = 器件(x,y) + rotate(局部, angle)（`transformLocalToBoard`）。
+ *   4. 网络：`PAD_NET` 的 id 是 `["PAD_NET", compId, padNum, suffix]` → data.padNet；
+ *      且焊盘 id = `compId + suffix`（与 captureBoard 的 id 一致，如 `0e44...e14`）。
+ *   5. 位号：`ATTR { parentId: 器件id, key: "Designator" }`。
+ */
+/** 角度归一到 (-180, 180]（EasyEDA 里 -90 与 270 等价；captureBoard 用 -90 表示） */
+function normAngle(a: number): number {
+	let r = a % 360;
+	if (r < 0)
+		r += 360;
+	return r > 180 ? r - 360 : r;
+}
+
+export function extractEpruPads(
+	epruText: string,
+	pcbDocUuid: string,
+): { pads: PadInfo[]; warnings: string[] } {
+	const warnings: string[] = [];
+	const segments = parseEprj3Segments(epruText);
+	const pcb = segments.find(s => s.docType === 'PCB' && s.docUuid === pcbDocUuid);
+	if (!pcb)
+		return { pads: [], warnings: [`epru 里找不到 PCB 段 ${pcbDocUuid}`] };
+
+	// FOOTPRINT 段：docUuid → 焊盘模板
+	const fpByUuid = new Map<string, Array<Record<string, any>>>();
+	for (const s of segments) {
+		if (s.docType !== 'FOOTPRINT')
+			continue;
+		const pads: Array<Record<string, any>> = [];
+		for (const r of s.records) {
+			if (r.type === 'PAD')
+				pads.push(r.data);
+		}
+		fpByUuid.set(s.docUuid, pads);
+	}
+
+	// 器件
+	const comps = new Map<string, { x: number; y: number; angle: number; layerId: number }>();
+	for (const r of pcb.records) {
+		if (r.type !== 'COMPONENT')
+			continue;
+		const d = r.data;
+		comps.set(r.id, {
+			x: Number(d.x ?? 0),
+			y: Number(d.y ?? 0),
+			angle: Number(d.angle ?? 0),
+			layerId: Number(d.layerId ?? 1),
+		});
+	}
+
+	// ATTR：Footprint（→ 封装 uuid）与 Designator
+	const fpUuidOf = new Map<string, string>();
+	const desOf = new Map<string, string>();
+	for (const r of pcb.records) {
+		if (r.type !== 'ATTR')
+			continue;
+		const pid = String(r.data.parentId ?? '');
+		if (!pid)
+			continue;
+		if (r.data.key === 'Footprint')
+			fpUuidOf.set(pid, String(r.data.value ?? ''));
+		else if (r.data.key === 'Designator')
+			desOf.set(pid, String(r.data.value ?? ''));
+	}
+
+	// PAD_NET：`${compId}|${padNum}` → 网络；`${compId}${suffix}` → 网络；以及同号焊盘的 suffix 顺序
+	//
+	// ⚠️ 同号焊盘（如 U1 的散热焊盘 9 个都叫 "49"）不能只按 num 取 suffix —— 会撞成同一个 id。
+	//    实测 PAD_NET 记录顺序 = footprint 里 PAD 的顺序（e113, e118, e119…e125），所以按序分配。
+	const netOf = new Map<string, string>();
+	const netByPadId = new Map<string, string>();
+	const suffixesByKey = new Map<string, string[]>();
+	for (const r of pcb.records) {
+		if (r.type !== 'PAD_NET')
+			continue;
+		let key: any = null;
+		try {
+			key = JSON.parse(r.id);
+		}
+		catch {
+			continue;
+		}
+		if (!Array.isArray(key) || key[0] !== 'PAD_NET')
+			continue;
+		const k = `${key[1]}|${key[2]}`;
+		const net = String(r.data.padNet ?? '');
+		if (!netOf.has(k) || !netOf.get(k))
+			netOf.set(k, net);
+		if (key[3] !== undefined) {
+			const sfx = String(key[3]);
+			netByPadId.set(`${key[1]}${sfx}`, net);
+			const list = suffixesByKey.get(k) ?? [];
+			if (!list.includes(sfx))
+				list.push(sfx);
+			suffixesByKey.set(k, list);
+		}
+	}
+
+	const pads: PadInfo[] = [];
+	let missingFp = 0;
+	let noNet = 0;
+	let noDes = 0;
+	const usedSuffix = new Map<string, number>(); // `${cid}|${num}` → 已用到的下标
+
+	for (const [cid, comp] of comps) {
+		const fpUuid = fpUuidOf.get(cid);
+		const fpPads = fpUuid ? fpByUuid.get(fpUuid) : undefined;
+		if (!fpPads) {
+			missingFp++;
+			continue;
+		}
+		const des = desOf.get(cid) ?? '';
+		if (!des)
+			noDes++;
+
+		for (const pd of fpPads) {
+			const num = String(pd.num ?? '');
+			const padDef = pd.defaultPad ?? {};
+			let w = Number(padDef.width ?? 0);
+			let h = Number(padDef.height ?? 0);
+			const dia = Number(padDef.diameter ?? 0);
+			if (w <= 0 && dia > 0)
+				w = dia;
+			if (h <= 0 && dia > 0)
+				h = dia;
+			if (w <= 0)
+				w = 20;
+			if (h <= 0)
+				h = w;
+
+			const k = `${cid}|${num}`;
+			const list = suffixesByKey.get(k) ?? [];
+			const used = usedSuffix.get(k) ?? 0;
+			const suffix = list[used] ?? '';
+			usedSuffix.set(k, used + 1);
+			const net = (suffix ? netByPadId.get(`${cid}${suffix}`) : undefined) ?? netOf.get(k) ?? '';
+			if (!net)
+				noNet++;
+			const id = suffix ? `${cid}${suffix}` : `${cid}_${num}`;
+
+			const hole = pd.hole;
+			const holeW = hole && typeof hole === 'object' ? Number(hole.width ?? 0) : 0;
+			const holeH = hole && typeof hole === 'object' ? Number(hole.height ?? 0) : 0;
+			const holeDia = hole && typeof hole === 'object' ? Number(hole.diameter ?? 0) : 0;
+			const hasHole = holeW > 0 || holeH > 0 || holeDia > 0;
+			// 底层器件：footprint 的 PAD layerId 是「封装自身坐标系」的 1（顶层），
+			// 贴到板子底层（COMPONENT.layerId=2）时要映射成 2。通孔 12 不变。
+			const rawLayer = Number(pd.layerId ?? 1);
+			const layerId = rawLayer === 1 && comp.layerId === 2 ? 2 : rawLayer;
+
+			const pt = transformLocalToBoard(
+				Number(pd.centerX ?? 0),
+				Number(pd.centerY ?? 0),
+				comp.x,
+				comp.y,
+				comp.angle,
+			);
+
+			pads.push({
+				id,
+				net: net || undefined,
+				layerId,
+				x: pt.x,
+				y: pt.y,
+				widthMil: w,
+				heightMil: h,
+				rotation: normAngle(comp.angle + Number(pd.padAngle ?? 0)),
+				componentDesignator: des || undefined,
+				padNumber: num,
+				isThroughHole: layerId === 12 || hasHole,
+			});
+		}
+	}
+
+	if (missingFp > 0)
+		warnings.push(`${missingFp} 个器件找不到对应的 FOOTPRINT 段（ATTR Footprint 映射缺失）`);
+	if (noNet > 0)
+		warnings.push(`${noNet} 个焊盘没有网络名（PAD_NET 映射为空）`);
+	if (noDes > 0)
+		warnings.push(`${noDes} 个器件没有 Designator 属性`);
+
+	return { pads, warnings };
+}
+
+/** 给快照补上 epru 焊盘（PCB 段没有 PAD 行 → 从 FOOTPRINT 段还原） */
+function attachEpruPads(snapshot: BoardSnapshot, epruText: string, pcbDocUuid: string): BoardSnapshot {
+	if (snapshot.pads.length > 0 || !pcbDocUuid)
+		return snapshot;
+	const { pads, warnings } = extractEpruPads(epruText, pcbDocUuid);
+	if (pads.length === 0)
+		return snapshot;
+	snapshot.pads = pads;
+	for (const w of warnings) snapshot.warnings.push(w);
+	// 器件的 padIds 补上（id = compId + suffix）
+	for (const c of snapshot.components) {
+		const ids: string[] = [];
+		for (const p of pads) {
+			if (p.id.startsWith(c.id))
+				ids.push(p.id);
+		}
+		if (ids.length > 0)
+			c.padIds = ids;
+	}
+	return snapshot;
+}
+
+/**
  * 从工程 File 对象读出一块板
  *
  * @param file `sys_FileManager.getProjectFile(uuid)` 返回的 File
@@ -263,10 +481,11 @@ export async function readEpruBoard(
 		);
 	}
 
-	return buildSnapshotFromRecords(parsed.records, {
+	const snapshot = buildSnapshotFromRecords(parsed.records, {
 		projectName: projectName ?? meta.title ?? file.name.replace(/\.\w+$/, ''),
 		documentName: parsed.docUuid || `PCB${pcbIndex + 1}`,
 	});
+	return attachEpruPads(snapshot, epruText, parsed.docUuid);
 }
 
 /**
@@ -293,13 +512,14 @@ export async function readAllEpruBoards(
 		if (parsed.records.length === 0)
 			continue;
 
+		const snapshot = buildSnapshotFromRecords(parsed.records, {
+			projectName: name,
+			documentName: parsed.docUuid || `PCB${i + 1}`,
+		});
 		out.push({
 			index: i,
 			docUuid: parsed.docUuid,
-			snapshot: buildSnapshotFromRecords(parsed.records, {
-				projectName: name,
-				documentName: parsed.docUuid || `PCB${i + 1}`,
-			}),
+			snapshot: attachEpruPads(snapshot, epruText, parsed.docUuid),
 		});
 	}
 
