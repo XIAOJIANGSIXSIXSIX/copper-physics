@@ -30,10 +30,17 @@ export function extractCopperPolygons(
 	for (const pour of snapshot.pours) {
 		if (pour.net !== net || pour.layerId !== layerId)
 			continue;
-		for (const src of pour.fillPolygons) {
+		if (pour.fillPolygons.length > 0 && pour.fillPolygonHoles === undefined) {
+			warnings.push(
+				`铺铜 ${pour.pourName || pour.id}：旧版快照没有孔洞信息 → 按实心铜处理（可能低估压降、漏掉窄颈）`,
+			);
+		}
+		for (let i = 0; i < pour.fillPolygons.length; i++) {
+			const src = pour.fillPolygons[i];
 			if (src.length < 3)
 				continue;
-			polys.push({ outer: src, holes: [] });
+			const holes = pour.fillPolygonHoles?.[i] ?? [];
+			polys.push({ outer: src, holes });
 		}
 	}
 

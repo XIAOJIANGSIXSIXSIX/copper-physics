@@ -894,6 +894,7 @@ function readPours(
 		const net = String(d.netName ?? '');
 
 		const fillPolygons: number[][][] = [];
+		const fillPolygonHoles: number[][][][] = [];
 		let hasFill = false;
 
 		// 从 POURED 结果里取实铜几何
@@ -924,6 +925,7 @@ function readPours(
 					for (const poly of polys) {
 						if (poly.outer.length >= 3) {
 							fillPolygons.push(poly.outer);
+							fillPolygonHoles.push(poly.holes); // ★ v1.12：孔洞不再丢
 							hasFill = true;
 						}
 					}
@@ -935,6 +937,7 @@ function readPours(
 			const pts = polygonToPoints(rawPath);
 			if (pts.length >= 3) {
 				fillPolygons.push(pts);
+				fillPolygonHoles.push([]);
 				hasFill = true;
 			}
 		}
@@ -945,6 +948,7 @@ function readPours(
 			layerId,
 			pourName: String(d.name ?? ''),
 			fillPolygons,
+			fillPolygonHoles,
 			hasFill,
 		});
 	}

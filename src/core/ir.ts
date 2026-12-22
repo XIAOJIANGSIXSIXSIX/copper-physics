@@ -48,9 +48,10 @@
  */
 
 import type { Grid, GridOptions } from './fvm';
-import type { BoardSnapshot } from './types';
+import type { BoardSnapshot, PadInfo } from './types';
 import { yieldToEventLoop } from './async-util';
 import { extractCopperPolygons } from './copper-extract';
+import { computeCurrentBudget } from './current-budget';
 import {
 	assembleEdges,
 
@@ -131,44 +132,26 @@ export interface IRSolveResult {
 // 铜几何提取已抽到 copper-extract.ts，与电流密度分析共用
 
 /**
- * 从焊盘列表里自动选源/汇
+ * 自动选源/汇（v1.12）
  *
- * 策略：
- *   - 源：选距离板中心最远的那个（通常是电源入口/LDO 输出）
- *   - 汇：选距离源最远的那个（通常是最远端负载）
+ * 旧逻辑「源=连接器最大焊盘 → 汇=离源最远 IC」在 SMARTBAND 3V3 上选成了
+ * J3.1（心率接口）→ U6.9（加速度计），但 354mA 的电流预算是 U1（ESP32-C6）的
+ * Send Current —— 真正的供电路径是稳压器 U2 输出 → U1 电源脚。
  *
- * 这个策略是启发式的，用户可以通过 sourcePads/sinkPads 显式指定。
- */
-/**
- * 自动选源/汇
+ * 现在的策略：
+ *   源：① 稳压器输出（Output Voltage 与网络电压匹配，如 U2 3.3V → U2.5）
+ *       → ② 连接器电源脚 → ③ 电源芯片脚 → ④ 面积最大的焊盘
+ *   汇：① 电流预算里本网络的最大耗电器件（U1 354mA → U1.3）
+ *       → ② 离源最远的 IC → ③ 离源最远的非无源 → ④ 兜底
  *
- * ## 为什么不能只按几何距离选
- *
- * 早期策略是「源 = 离板中心最远，汇 = 离源最远」。实测在 SMARTBAND-C6 上
- * 选出了 `J3.1`（心率接口）→ `R8.2`（上拉电阻），这两个根本不是电源路径，
- * 导致报「源与汇不连通，割裂成 7 个铜块」—— 这不是板子的问题，是选点错了。
- *
- * ## 现在的策略（按优先级）
- *
- * **源（电流注入点）**：
- *   1. 连接器上的电源脚（USB / 电池座）—— 电流从外部进来
- *   2. LDO / DCDC 的输出脚 —— 内部电源产生点
- *   3. 焊盘面积最大的（通常是电源主干）
- *   4. 兜底：离板中心最远
- *
- * **汇（负载/接地参考）**：
- *   1. 离源最远的**IC 焊盘**（U* 位号）—— 最远端负载
- *   2. 离源最远的非无源元件焊盘
- *   3. 兜底：离源最远
- *
- * 这样选出来的才是真实的电源路径，而不是随便两个焊盘。
+ * 也可以用 --source / --sink 显式指定（目前只支持单个；多个会被明确拒绝）。
  */
 export function autoPickEndpoints(
 	snapshot: BoardSnapshot,
 	net: string,
 	sourcePads?: string[],
 	sinkPads?: string[],
-): { sources: string[]; sinks: string[]; warnings: string[] } {
+): { sources: string[]; sinks: string[]; warnings: string[]; error?: string } {
 	const warnings: string[] = [];
 
 	// 收集该网络的所有焊盘
@@ -177,13 +160,27 @@ export function autoPickEndpoints(
 		return { sources: [], sinks: [], warnings: [`网络 ${net} 的焊盘少于 2 个`] };
 	}
 
-	// 用户指定优先
-	if (sourcePads && sourcePads.length > 0 && sinkPads && sinkPads.length > 0) {
-		return { sources: sourcePads, sinks: sinkPads, warnings };
-	}
-
 	const padKey = (p: any) =>
 		p.componentDesignator ? `${p.componentDesignator}.${p.padNumber}` : p.id;
+
+	// 显式指定：目前只支持单个源 / 单个汇（多负载分别注入尚未实现 → 明确拒绝，不静默取第一个）
+	if (sourcePads && sourcePads.length > 1) {
+		return {
+			sources: [],
+			sinks: [],
+			warnings,
+			error: `目前只支持 1 个源焊盘（收到 ${sourcePads.length} 个：${sourcePads.join(', ')}）`,
+		};
+	}
+	if (sinkPads && sinkPads.length > 1) {
+		return {
+			sources: [],
+			sinks: [],
+			warnings,
+			error: `目前只支持 1 个汇焊盘（收到 ${sinkPads.length} 个：${sinkPads.join(', ')}）`,
+		};
+	}
+	const byKey = (key: string) => pads.find(p => padKey(p) === key || p.id === key);
 
 	const des = (p: any) => String(p.componentDesignator ?? '').toUpperCase();
 
@@ -201,17 +198,58 @@ export function autoPickEndpoints(
 	let srcPad: any = null;
 	let srcReason = '';
 
-	// 优先级 1：连接器
-	const connectorPads = pads.filter(p => isConnector(des(p)));
-	if (connectorPads.length > 0) {
-		// 多个连接器脚时选面积最大的（电源脚通常更宽）
-		srcPad = connectorPads.reduce((a, b) =>
-			a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
-		);
-		srcReason = '连接器电源脚';
+	if (sourcePads && sourcePads.length === 1) {
+		srcPad = byKey(sourcePads[0]);
+		if (!srcPad)
+			return { sources: [], sinks: [], warnings, error: `找不到源焊盘 ${sourcePads[0]}（网络 ${net} 上没有这个焊盘）` };
+		srcReason = '手工指定';
 	}
 
-	// 优先级 2：电源 IC
+	// 优先级 1：稳压器输出（v1.12 新增）
+	//
+	// 实测 SMARTBAND 3V3：旧逻辑选连接器 J3.1（心率接口）当源，但 354mA 的电流预算
+	// 来自 U1（ESP32-C6）的 Send Current —— 真正供电的是稳压器 U2（Output Voltage 3.3V）。
+	// 用「Output Voltage 与网络电压匹配」把稳压器认出来，它的输出脚才是源。
+	if (!srcPad) {
+		const nominal = nominalVoltageOfNet(net);
+		let bestPad: any = null;
+		let bestComp = '';
+		if (Number.isFinite(nominal)) {
+			for (const comp of snapshot.components) {
+				const ov = Number.parseFloat(String((comp.otherProperty ?? {})['Output Voltage'] ?? ''));
+				if (!Number.isFinite(ov))
+					continue;
+				if (Math.abs(ov - nominal) > 0.15)
+					continue;
+				for (const p of pads) {
+					if (p.componentDesignator !== comp.designator)
+						continue;
+					if (!bestPad || p.widthMil * p.heightMil > bestPad.widthMil * bestPad.heightMil) {
+						bestPad = p;
+						bestComp = comp.designator;
+					}
+				}
+			}
+		}
+		if (bestPad) {
+			srcPad = bestPad;
+			srcReason = `稳压器 ${bestComp} 输出（Output Voltage 匹配）`;
+		}
+	}
+
+	// 优先级 2：连接器
+	if (!srcPad) {
+		const connectorPads = pads.filter(p => isConnector(des(p)));
+		if (connectorPads.length > 0) {
+			// 多个连接器脚时选面积最大的（电源脚通常更宽）
+			srcPad = connectorPads.reduce((a, b) =>
+				a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
+			);
+			srcReason = '连接器电源脚';
+		}
+	}
+
+	// 优先级 3：电源 IC
 	if (!srcPad) {
 		const powerPads = pads.filter(p => isPowerIC(des(p)));
 		if (powerPads.length > 0) {
@@ -222,7 +260,7 @@ export function autoPickEndpoints(
 		}
 	}
 
-	// 优先级 3：面积最大的焊盘
+	// 优先级 4：面积最大的焊盘
 	if (!srcPad) {
 		srcPad = pads.reduce((a, b) =>
 			a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
@@ -237,9 +275,42 @@ export function autoPickEndpoints(
 	// 排除源自己
 	const candidates = pads.filter(p => p !== srcPad);
 
-	// 优先级 1：离源最远的 IC
+	if (sinkPads && sinkPads.length === 1) {
+		sinkPad = byKey(sinkPads[0]);
+		if (!sinkPad)
+			return { sources: [], sinks: [], warnings, error: `找不到汇焊盘 ${sinkPads[0]}（网络 ${net} 上没有这个焊盘）` };
+		sinkReason = '手工指定';
+	}
+
+	// 优先级 1：电流预算里本网络的最大耗电器件（v1.12 新增）
+	//
+	// 354mA 是 U1 的 Send Current —— 那么 354mA 应该注入 U1 的电源脚（U1.3），
+	// 而不是「离源最远的 IC」。没有预算数据时退回几何启发式。
+	if (!sinkPad) {
+		try {
+			const budget = computeCurrentBudget(snapshot);
+			const cands = budget.sources
+				.filter(s => s.net === net && s.kind !== 'capability' && s.designator !== srcPad.componentDesignator)
+				.sort((a, b) => b.currentMA - a.currentMA);
+			for (const s of cands) {
+				const cpads = pads.filter(p => p.componentDesignator === s.designator && p !== srcPad);
+				if (cpads.length > 0) {
+					sinkPad = cpads.reduce((a, b) =>
+						a.widthMil * a.heightMil >= b.widthMil * b.heightMil ? a : b,
+					);
+					sinkReason = `电流预算最大负载 ${s.designator}（${s.propertyKey} = ${s.rawValue}）`;
+					break;
+				}
+			}
+		}
+		catch {
+			/* 预算失败不影响选点 */
+		}
+	}
+
+	// 优先级 2：离源最远的 IC
 	const icCandidates = candidates.filter(p => isIC(des(p)) && !isPassive(des(p)));
-	if (icCandidates.length > 0) {
+	if (!sinkPad && icCandidates.length > 0) {
 		let maxD = -1;
 		for (const p of icCandidates) {
 			const d = Math.hypot(p.x - srcPad.x, p.y - srcPad.y);
@@ -251,7 +322,7 @@ export function autoPickEndpoints(
 		sinkReason = '离源最远的 IC';
 	}
 
-	// 优先级 2：离源最远的非无源元件
+	// 优先级 3：离源最远的非无源元件
 	if (!sinkPad) {
 		const activeCandidates = candidates.filter(p => !isPassive(des(p)));
 		if (activeCandidates.length > 0) {
@@ -267,7 +338,7 @@ export function autoPickEndpoints(
 		}
 	}
 
-	// 优先级 3：离源最远（兜底）
+	// 优先级 4：离源最远（兜底）
 	if (!sinkPad && candidates.length > 0) {
 		let maxD = -1;
 		for (const p of candidates) {
@@ -299,26 +370,49 @@ export function autoPickEndpoints(
 	};
 }
 
-/** 把 "U2.5" 形式的键解析成焊盘（返回完整信息，含尺寸供面积分配用） */
+/** 从网络名猜标称电压（只用于把稳压器的 Output Voltage 与网络对上） */
+function nominalVoltageOfNet(net: string): number {
+	const n = net.toUpperCase();
+	if (/3V3|3\.3V/.test(n))
+		return 3.3;
+	if (/1V8|1\.8V/.test(n))
+		return 1.8;
+	if (/2V8|2\.8V/.test(n))
+		return 2.8;
+	if (/5V|VBUS|VIN/.test(n))
+		return 5.0;
+	if (/VBAT/.test(n))
+		return 3.7;
+	if (/VLED/.test(n))
+		return 9.0;
+	return Number.NaN;
+}
+
+/**
+ * 把 "U2.5" 形式的键解析成焊盘（返回完整 PadInfo：坐标 / 尺寸 / 所在层 / 是否通孔）
+ *
+ * v1.12：以前只返回 {x,y,w,h}，多层求解拿不到「这个焊盘在几层」，就把所有层的重叠铜都当端点
+ * → 上下层没连的铜也能导通（压降虚低 50%）。现在返回完整 PadInfo 供层相关映射用。
+ */
 export function findPadByKey(
 	snapshot: BoardSnapshot,
 	key: string,
 	net: string,
-): { x: number; y: number; widthMil: number; heightMil: number } | null {
+): PadInfo | null {
 	// 形式1: "U2.5" —— 位号.焊盘号
 	const m = key.match(/^(.+)\.([^.]+)$/);
 	if (m) {
 		const [, des, num] = m;
 		for (const p of snapshot.pads) {
 			if (p.componentDesignator === des && p.padNumber === num && p.net === net) {
-				return { x: p.x, y: p.y, widthMil: p.widthMil, heightMil: p.heightMil };
+				return p;
 			}
 		}
 	}
 	// 形式2: 直接是 primitiveId
 	for (const p of snapshot.pads) {
 		if (p.id === key && p.net === net) {
-			return { x: p.x, y: p.y, widthMil: p.widthMil, heightMil: p.heightMil };
+			return p;
 		}
 	}
 	return null;
@@ -360,6 +454,8 @@ export async function solveIRDrop(
 	await progress('选择端点', 5);
 	const ep = autoPickEndpoints(snapshot, options.net, options.sourcePads, options.sinkPads);
 	warnings.push(...ep.warnings);
+	if (ep.error)
+		return fail(ep.error);
 
 	if (ep.sources.length === 0 || ep.sinks.length === 0) {
 		return fail(`网络 ${options.net} 找不到可用的源/汇焊盘`);
@@ -396,6 +492,20 @@ export async function solveIRDrop(
 				best = c;
 				targetLayer = l;
 			}
+		}
+	}
+
+	// ---- 2.5 端点层一致性提示（v1.12）----
+	//
+	// 单层 ir 是「把网络投影到一层」的近似：若端点焊盘不在求解层上
+	// （比如源是顶层 SMD、求解层是内层铺铜），电流实际要经过过孔换层，
+	// 这部分电阻被忽略 → 结果偏乐观。这里明确告诉用户，别把单层数当实测。
+	for (const [label, pad, key] of [['源', srcPt, ep.sources[0]], ['汇', sinkPt, ep.sinks[0]]] as const) {
+		if (!pad.isThroughHole && pad.layerId !== targetLayer) {
+			warnings.push(
+				`单层模型：${label}焊盘 ${key} 在层 ${pad.layerId}，而求解层是 ${targetLayer} —— `
+				+ `按「投影到该层」处理（忽略换层过孔电阻，结果偏乐观；要看跨层请用 ir-multi 并显式 --source/--sink）`,
+			);
 		}
 	}
 

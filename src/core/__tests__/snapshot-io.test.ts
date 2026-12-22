@@ -231,7 +231,7 @@ console.log('\n[3] 格式校验');
 	// 检查格式标记
 	const parsed = JSON.parse(json);
 	assertEqual(parsed._format, 'copper-physics-snapshot', '有 _format 标记');
-	assertEqual(parsed._version, 1, '有 _version');
+	assertEqual(parsed._version, 2, '有 _version（v2：带铺铜孔洞）');
 	assertTrue(!!parsed._exportedAt, '有导出时间');
 	assertTrue(!!parsed.board, '有 board 字段');
 }

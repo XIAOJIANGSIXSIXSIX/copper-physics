@@ -47,6 +47,7 @@ const suites = [
 	{ name: 'current-budget', desc: 'L4 电流预算（真实器件属性）' },
 	{ name: 'eprj3', desc: 'eprj3 适配器（官方格式）' },
 	{ name: 'epru-pads', desc: 'epru 焊盘还原（ATTR Footprint → FOOTPRINT 段 → 板级）' },
+	{ name: 'p0-fixes', desc: 'P0 回归（跨层误接 / 铺铜孔洞 / 端点选择）' },
 	{ name: 'cli', desc: 'CLI 端到端（退出码 + 解析解对照）' },
 ];
 

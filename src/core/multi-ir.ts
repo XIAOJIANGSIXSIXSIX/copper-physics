@@ -46,7 +46,7 @@
  */
 
 import type { Grid } from './fvm';
-import type { BoardSnapshot, ViaInfo } from './types';
+import type { BoardSnapshot, PadInfo, ViaInfo } from './types';
 import { yieldToEventLoop } from './async-util';
 import { extractCopperPolygons } from './copper-extract';
 import { assembleEdges, findCopperCellNear, nearestCopperNodes, nodesInRect, rasterize } from './fvm';
@@ -210,6 +210,14 @@ export async function solveMultiLayerIRDrop(
 	// ---- 1. 确定参与的层 ----
 	await progress('确定参与层', 5);
 
+	// 层的物理顺序：按 copperLayers.zIndex（不是层 ID 的数字大小！）
+	//
+	// ⚠️ 实测叠层顺序是 1 → 15 → 16 → 17 → 18 → 2，按数字排序会把底层(2)排到内层前面，
+	//    过孔的「相邻层逐对连接」就会连错（v1.12 修）。
+	const zIndexOf = (id: number): number | undefined => snapshot.copperLayers.find(l => l.id === id)?.zIndex;
+	const zOf = (id: number): number => zIndexOf(id) ?? 1e6;
+	const sortByZ = (arr: number[]): number[] => [...arr].sort((a, b) => zOf(a) - zOf(b) || a - b);
+
 	let layers = options.layers ?? [];
 	if (layers.length === 0) {
 		// 自动选：该网络有铜的所有层
@@ -222,7 +230,10 @@ export async function solveMultiLayerIRDrop(
 			if (t.net === options.net)
 				layerSet.add(t.layerId);
 		}
-		layers = [...layerSet].sort((a, b) => a - b);
+		layers = sortByZ([...layerSet]);
+	}
+	else {
+		layers = sortByZ(layers);
 	}
 
 	if (layers.length === 0) {
@@ -355,6 +366,7 @@ export async function solveMultiLayerIRDrop(
 
 	let viaCount = 0;
 	let skippedVias = 0;
+	let viasWithUnknownRange = 0;
 
 	// 收集该网络的过孔
 	const netVias = snapshot.vias.filter(v => v.net === options.net);
@@ -372,8 +384,25 @@ export async function solveMultiLayerIRDrop(
 		//   实测扫码枪 +3V3 的 4 个过孔里有 3 个这样 → 层间连接漏掉 → 源节点不接地。
 		//   所以精确格不是铜时，在过孔半径内吸附到最近的同网铜格。
 		const snapRadius = Math.max(gridMil * 2, (via.diameterMil ?? 0) / 2 + gridMil);
+
+		// v1.12：过孔只能连它「跨越的层」——
+		//   旧代码对所有层找铜：盲孔 1→15 会把底层 2 也连上（上下层各一段铜 + 盲孔 → 错误导通）。
+		//   起止层 zIndex 之间（含端点）的层才允许命中；起止层对不上时退回旧行为并告警。
+		const zf = zIndexOf(via.fromLayerId);
+		const zt = zIndexOf(via.toLayerId);
+		const viaRangeKnown = zf !== undefined && zt !== undefined;
+		const zLo = viaRangeKnown ? Math.min(zf, zt) : -Infinity;
+		const zHi = viaRangeKnown ? Math.max(zf, zt) : Infinity;
+		if (!viaRangeKnown)
+			viasWithUnknownRange++;
+
 		const hit: Array<{ layerId: number; local: number }> = [];
 		for (const layerId of activeLayers) {
+			if (viaRangeKnown) {
+				const z = zOf(layerId);
+				if (z < zLo || z > zHi)
+					continue;
+			}
 			const grid = grids.get(layerId)!;
 			const local = findCopperCellNear(grid, via.x, via.y, snapRadius);
 			if (local >= 0)
@@ -409,6 +438,89 @@ export async function solveMultiLayerIRDrop(
 	if (skippedVias > 0) {
 		warnings.push(`${skippedVias} 个盲埋孔因层范围未知被跳过（结果偏保守）`);
 	}
+	if (viasWithUnknownRange > 0) {
+		warnings.push(`${viasWithUnknownRange} 个过孔的起止层不在叠层表里，按「贯穿所有层」处理（可能偏乐观）`);
+	}
+	// ---- 5.5 通孔焊盘（插件/连接器）的层间连接（v1.12 新增）----
+	//
+	// 通孔焊盘（isThroughHole，如 USB 座的 J6.1）物理上是贯穿所有层的镀铜孔壁 ——
+	// 和过孔一样是垂直互连。旧代码只把 snapshot.vias 当层间耦合，通孔焊盘靠
+	// 「焊盘矩形跨层匹配」侥幸导通（那是误接的副作用）；改成只接本层之后，
+	// 必须把通孔焊盘按真实镀孔连接，否则 USB 座之类的节点会把网络割裂。
+	let thPadLinks = 0;
+	for (const pad of snapshot.pads) {
+		if (pad.net !== options.net || !pad.isThroughHole)
+			continue;
+
+		const hit: Array<{ layerId: number; local: number }> = [];
+		for (const layerId of activeLayers) {
+			const grid = grids.get(layerId)!;
+			let local = -1;
+			const inside = nodesInRect(grid, pad.x, pad.y, pad.widthMil, pad.heightMil);
+			if (inside.length > 0) {
+				// 取离焊盘中心最近的格
+				let best = Infinity;
+				for (const i of inside) {
+					const ix = i % grid.nx;
+					const iy = Math.floor(i / grid.nx);
+					const cx = grid.originX + (ix + 0.5) * gridMil;
+					const cy = grid.originY + (iy + 0.5) * gridMil;
+					const d = (cx - pad.x) ** 2 + (cy - pad.y) ** 2;
+					if (d < best) {
+						best = d;
+						local = i;
+					}
+				}
+			}
+			else {
+				local = findCopperCellNear(
+					grid,
+					pad.x,
+					pad.y,
+					Math.max(gridMil * 2, Math.min(pad.widthMil, pad.heightMil) / 2),
+				);
+			}
+			if (local >= 0)
+				hit.push({ layerId, local });
+		}
+
+		if (hit.length < 2)
+			continue;
+
+		// 钻孔直径：快照里通常没有（undefined）→ 按焊盘短边的 60% 估
+		const holeD = pad.holeDiameterMil && pad.holeDiameterMil > 0
+			? pad.holeDiameterMil
+			: Math.max(4, 0.6 * Math.min(pad.widthMil, pad.heightMil));
+		const viaLike: ViaInfo = {
+			id: pad.id,
+			net: pad.net ?? options.net,
+			x: pad.x,
+			y: pad.y,
+			holeDiameterMil: holeD,
+			diameterMil: Math.min(pad.widthMil, pad.heightMil),
+			kind: 'through',
+			fromLayerId: hit[0].layerId,
+			toLayerId: hit[hit.length - 1].layerId,
+		};
+
+		for (let k = 0; k < hit.length - 1; k++) {
+			const span = layerSpanThickness(snapshot, hit[k].layerId, hit[k + 1].layerId);
+			const rVia = viaResistanceForSpan(viaLike, span, tempC);
+			if (Number.isFinite(rVia) && rVia > 0) {
+				const na = globalIdx(hit[k].layerId, hit[k].local);
+				const nb = globalIdx(hit[k + 1].layerId, hit[k + 1].local);
+				builder.addResistor(na, nb, rVia);
+				connUnion(na, nb);
+				connHasEdge[na] = 1;
+				connHasEdge[nb] = 1;
+				thPadLinks++;
+			}
+		}
+	}
+
+	if (thPadLinks > 0) {
+		warnings.push(`通孔焊盘（插件/连接器）提供 ${thPadLinks} 处层间连接（按镀铜孔壁电阻建模）`);
+	}
 
 	// ---- 6. 源/汇 ----
 	await progress('设置边界条件', 65);
@@ -422,6 +534,8 @@ export async function solveMultiLayerIRDrop(
 	// 2026-12-21 修好对角连通 + 过孔吸附之后，端点统一为与 ③ 一致。
 	const ep = autoPickEndpoints(snapshot, options.net, options.sourcePads, options.sinkPads);
 	warnings.push(...ep.warnings);
+	if (ep.error)
+		return fail(ep.error);
 	if (ep.sources.length === 0 || ep.sinks.length === 0)
 		return fail(`网络 ${options.net} 找不到可用的源/汇焊盘`);
 
@@ -440,17 +554,22 @@ export async function solveMultiLayerIRDrop(
 	// ★ 必须按焊盘【面积】分配，不能用单节点。
 	//   单节点注入会引入物理奇点（点接触扩展电阻 ∝ ln(1/r)），
 	//   误差随栅格加密而发散 —— 这个 bug 在单层版 ir.ts 里已经踩过并修复。
-	const findGlobalNodes = (
-		x: number,
-		y: number,
-		w: number,
-		h: number,
-	): number[] => {
+	// ★ v1.12：焊盘只映射到它「物理上所在的层」——
+	//
+	//   旧代码对 activeLayers 全部层找铜：顶层 SMD 焊盘的矩形只要在底层也有重叠铜，
+	//   底层就被当成也接了源/汇 → 上下两层没任何过孔也会「并联」→ 压降虚低 50%。
+	//   实测（审查反例）：单层 4.413mV → 多一层无连接的铜 2.207mV（错）。
+	//
+	//   规则：表贴焊盘 → 只映射 pad.layerId 那一层；通孔焊盘（isThroughHole）→ 所有层。
+	const findGlobalNodes = (pad: PadInfo): number[] => {
 		const result: number[] = [];
+		const allowed = (layerId: number): boolean => pad.isThroughHole || pad.layerId === layerId;
 
 		for (const layerId of activeLayers) {
+			if (!allowed(layerId))
+				continue;
 			const grid = grids.get(layerId)!;
-			const inside = nodesInRect(grid, x, y, w, h);
+			const inside = nodesInRect(grid, pad.x, pad.y, pad.widthMil, pad.heightMil);
 			for (const local of inside) {
 				result.push(globalIdx(layerId, local));
 			}
@@ -459,10 +578,12 @@ export async function solveMultiLayerIRDrop(
 		if (result.length > 0)
 			return result;
 
-		// 兜底：焊盘落在铜外，找最近的有铜节点
+		// 兜底：焊盘落在铜外 → 只在它自己的层（通孔：所有层）里找最近的铜节点
 		for (const layerId of activeLayers) {
+			if (!allowed(layerId))
+				continue;
 			const grid = grids.get(layerId)!;
-			const near = nearestCopperNodes(grid, x, y, Math.max(gridMil * 2, 20));
+			const near = nearestCopperNodes(grid, pad.x, pad.y, Math.max(gridMil * 2, 20));
 			for (const local of near) {
 				result.push(globalIdx(layerId, local));
 			}
@@ -470,8 +591,8 @@ export async function solveMultiLayerIRDrop(
 		return result;
 	};
 
-	const srcNodes = findGlobalNodes(srcPad.x, srcPad.y, srcPad.widthMil, srcPad.heightMil);
-	const sinkNodes = findGlobalNodes(sinkPad.x, sinkPad.y, sinkPad.widthMil, sinkPad.heightMil);
+	const srcNodes = findGlobalNodes(srcPad);
+	const sinkNodes = findGlobalNodes(sinkPad);
 
 	if (srcNodes.length === 0 || sinkNodes.length === 0) {
 		return fail('源或汇焊盘无法映射到铜节点');
@@ -512,6 +633,31 @@ export async function solveMultiLayerIRDrop(
 		);
 	}
 
+	// ---- 6.6 只让「与源汇同一连通块」的铜参与导电（v1.12）----
+	//
+	// 例：底层有一整片 3V3 铜，但没有任何过孔连到顶层 → 它是孤立块。
+	// 旧代码：要么被当端点（焊盘矩形跨层）→ 假导通；要么浮着 → 矩阵奇异。
+	// 现在：不在「源所在连通块」的节点统一固定 0V —— 不参与导电、也不影响其它块。
+	//
+	// （连通性检查已保证每个源节点的块里都有汇节点 → 这几个块就是真正有电流的块。）
+	const activeRoots = new Set<number>();
+	for (const n of srcNodes) activeRoots.add(connFind(n));
+	let deadNodes = 0;
+	const deadFixed = new Map<number, number>();
+	for (let i = 0; i < totalNodes; i++) {
+		if (!connHasEdge[i])
+			continue;
+		if (!activeRoots.has(connFind(i))) {
+			deadFixed.set(i, 0);
+			deadNodes++;
+		}
+	}
+	if (deadNodes > 0) {
+		warnings.push(
+			`检测到 ${deadNodes} 个节点属于与源→汇不连通的孤立铜块 → 不参与导电（按 0V 处理）`,
+		);
+	}
+
 	// ---- 7. 求解 ----
 	await progress('求解多层电势', 75);
 	const t0 = Date.now();
@@ -523,9 +669,10 @@ export async function solveMultiLayerIRDrop(
 	const perSource = currentA / srcNodes.length;
 	for (const n of srcNodes) b[n] += perSource;
 
-	// 汇点整组接地
+	// 汇点整组接地 + 孤立铜块固定 0V
 	const fixed = new Map<number, number>();
 	for (const n of sinkNodes) fixed.set(n, 0);
+	for (const [n, v] of deadFixed) fixed.set(n, v);
 
 	const { A: Af, b: bf } = applyDirichlet(A, b, fixed);
 

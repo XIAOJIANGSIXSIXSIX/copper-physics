@@ -124,6 +124,14 @@ export interface PourInfo {
 	pourName: string;
 	/** 填充多边形的顶点（每个元素是一圈闭合轮廓，可能带孔） */
 	fillPolygons: number[][][];
+	/**
+	 * 每个 fillPolygon 对应的孔洞环（与 fillPolygons 同下标）
+	 *
+	 * v1.12 新增：以前这里只存外环，organizeRings 识别出来的 holes 被丢掉了 →
+	 * 铺铜的避空区被当实心铜（压降被低估、窄颈被漏）。
+	 * 旧快照没有这个字段 → 按实心处理，同时给精度告警。
+	 */
+	fillPolygonHoles?: number[][][][];
 	/** 是否真的有实铜（poured-list 里存在才为 true） */
 	hasFill: boolean;
 }

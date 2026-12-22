@@ -736,6 +736,7 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 
 			// 尝试拿实际铜皮几何
 			const fillPolygons: number[][][] = [];
+			const fillPolygonHoles: number[][][][] = [];
 			let hasFill = false;
 			try {
 				const copperRegion = await p.getCopperRegion?.();
@@ -758,6 +759,7 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 						for (const isl of islands) {
 							if (isl.outer.length >= 3) {
 								fillPolygons.push(isl.outer);
+								fillPolygonHoles.push(isl.holes); // ★ v1.12：孔洞要跟着存下来
 								hasFill = true;
 							}
 						}
@@ -776,7 +778,7 @@ async function readPours(warnings: string[]): Promise<PourInfo[]> {
 				warnings.push(`铺铜 ${pourName || id} 的实铜几何读取失败：${String(e)}`);
 			}
 
-			out.push({ id, net, layerId, pourName, fillPolygons, hasFill });
+			out.push({ id, net, layerId, pourName, fillPolygons, fillPolygonHoles, hasFill });
 		}
 	}
 	catch (e) {

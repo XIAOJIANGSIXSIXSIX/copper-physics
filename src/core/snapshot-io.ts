@@ -23,7 +23,7 @@ import type { BoardSnapshot } from './types';
 
 /** 快照文件格式版本 */
 const SNAPSHOT_FORMAT = 'copper-physics-snapshot';
-const SNAPSHOT_VERSION = 1;
+const SNAPSHOT_VERSION = 2;
 
 /** 带元信息的快照文件 */
 export interface SnapshotFile {
@@ -57,6 +57,7 @@ export function serializeSnapshot(
 			pours: board.pours.map(p => ({
 				...p,
 				fillPolygons: [], // 清空几何，只保留 hasFill 标记
+				fillPolygonHoles: [],
 			})),
 		};
 	}
@@ -139,6 +140,8 @@ function validateAndNormalize(b: any): BoardSnapshot {
 		pours: (b.pours ?? []).map((p: any) => ({
 			...p,
 			fillPolygons: Array.isArray(p.fillPolygons) ? p.fillPolygons : [],
+			// v2 快照才有孔洞；旧快照这里保持 undefined → copper-extract 会告警
+			fillPolygonHoles: Array.isArray(p.fillPolygonHoles) ? p.fillPolygonHoles : undefined,
 		})),
 		components: (b.components ?? []).map((c: any) => ({
 			...c,

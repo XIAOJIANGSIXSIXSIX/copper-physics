@@ -42,6 +42,15 @@ interface CliOptions {
 	gridMil?: number;
 	format: 'text' | 'json' | 'markdown';
 	quiet: boolean;
+	/** 显式源焊盘（如 U2.5）。目前只支持单个；多个会被拒绝 */
+	sourcePads?: string[];
+	/** 显式汇焊盘（如 U1.3） */
+	sinkPads?: string[];
+	/** 未识别的参数 / 参数值错误（v1.12：以前静默忽略） */
+	argErrors: string[];
+	/** 原始字符串（错误提示用） */
+	currentRaw?: string;
+	gridRaw?: string;
 }
 
 function parseArgs(argv: string[]): CliOptions {
@@ -51,9 +60,18 @@ function parseArgs(argv: string[]): CliOptions {
 		projectPath: '',
 		format: 'text',
 		quiet: false,
+		argErrors: [],
 	};
 
 	const positional: string[] = [];
+
+	const pushList = (key: 'sourcePads' | 'sinkPads', raw: string | undefined): void => {
+		const parts = String(raw ?? '').split(',').map(s => s.trim()).filter(Boolean);
+		if (parts.length === 0)
+			opts.argErrors.push(`${key === 'sourcePads' ? '--source' : '--sink'} 需要一个焊盘名（如 U2.5）`);
+		else
+			(opts[key] ??= []).push(...parts);
+	};
 
 	for (let i = 0; i < args.length; i++) {
 		const a = args[i];
@@ -61,15 +79,27 @@ function parseArgs(argv: string[]): CliOptions {
 			opts.net = args[++i];
 		}
 		else if (a === '--current' || a === '-i') {
-			opts.current = Number(args[++i]);
+			const raw = args[++i];
+			opts.current = Number(raw);
+			opts.currentRaw = raw;
 		}
 		else if (a === '--grid' || a === '-g') {
-			opts.gridMil = Number(args[++i]);
+			const raw = args[++i];
+			opts.gridMil = Number(raw);
+			opts.gridRaw = raw;
+		}
+		else if (a === '--source') {
+			pushList('sourcePads', args[++i]);
+		}
+		else if (a === '--sink') {
+			pushList('sinkPads', args[++i]);
 		}
 		else if (a === '--format' || a === '-f') {
 			const f = args[++i];
 			if (f === 'json' || f === 'markdown' || f === 'text')
 				opts.format = f;
+			else
+				opts.argErrors.push(`--format 只支持 text | json | markdown（收到 ${String(f)}）`);
 		}
 		else if (a === '--quiet' || a === '-q') {
 			opts.quiet = true;
@@ -77,13 +107,26 @@ function parseArgs(argv: string[]): CliOptions {
 		else if (a === '--help' || a === '-h') {
 			opts.command = 'help';
 		}
-		else if (!a.startsWith('-')) {
+		else if (a.startsWith('-')) {
+			opts.argErrors.push(`未知参数：${a}`);
+		}
+		else {
 			positional.push(a);
 		}
 	}
 
 	opts.command = opts.command || positional[0] || 'help';
 	opts.projectPath = positional[1] || '';
+
+	// 参数校验（v1.12）：以前 -i abc / -i -1 会被当成合法值算下去（密度 0、温升 null）
+	if (opts.current !== undefined && (!Number.isFinite(opts.current) || opts.current <= 0))
+		opts.argErrors.push(`--current 必须是有限正数（收到 ${JSON.stringify(opts.currentRaw)}）`);
+	if (opts.gridMil !== undefined && (!Number.isFinite(opts.gridMil) || opts.gridMil <= 0))
+		opts.argErrors.push(`--grid 必须是有限正数（mil）（收到 ${JSON.stringify(opts.gridRaw)}）`);
+	if ((opts.sourcePads?.length ?? 0) > 1)
+		opts.argErrors.push(`目前只支持 1 个 --source 焊盘（收到 ${opts.sourcePads!.length} 个）`);
+	if ((opts.sinkPads?.length ?? 0) > 1)
+		opts.argErrors.push(`目前只支持 1 个 --sink 焊盘（收到 ${opts.sinkPads!.length} 个）`);
 
 	return opts;
 }
@@ -108,6 +151,8 @@ Copper Physics CLI — PCB 铜箔电学分析（脱离编辑器）
   -n, --net <name>       电源网络名（如 3V3）
   -i, --current <A>      总电流（安培）
   -g, --grid <mil>       栅格边长（默认 7.87 ≈ 0.2mm）
+  --source <pad>         显式指定源焊盘（如 U2.5）；不指定则自动选
+  --sink <pad>           显式指定汇焊盘（如 U1.3）；不指定则自动选
   -f, --format <fmt>     输出格式: text | json | markdown（默认 text）
   -q, --quiet            只输出结果，不输出进度
   -h, --help             显示帮助
@@ -122,6 +167,7 @@ Copper Physics CLI — PCB 铜箔电学分析（脱离编辑器）
   copper-physics ir board.eprj3 --net 3V3 --current 0.5
   copper-physics ir-multi board.eprj3 -n 3V3 -i 0.5 --format json
   copper-physics density board.eprj3 -n 3V3 -i 0.5
+  copper-physics ir-multi board.eprj3 -n 3V3 -i 0.354 --source U2.5 --sink U1.3
 `);
 }
 
@@ -362,6 +408,8 @@ async function cmdIr(board: BoardSnapshot, opts: CliOptions): Promise<number> {
 		net: opts.net,
 		currentA: current,
 		gridMil: opts.gridMil,
+		sourcePads: opts.sourcePads,
+		sinkPads: opts.sinkPads,
 	});
 
 	if (opts.format === 'json') {
@@ -438,6 +486,8 @@ async function cmdIrMulti(board: BoardSnapshot, opts: CliOptions): Promise<numbe
 		net: opts.net,
 		currentA: current,
 		gridMil: opts.gridMil,
+		sourcePads: opts.sourcePads,
+		sinkPads: opts.sinkPads,
 	});
 
 	if (opts.format === 'json') {
@@ -672,6 +722,12 @@ async function main(): Promise<number> {
 	if (opts.command === 'help' || !opts.command) {
 		printHelp();
 		return EXIT_OK;
+	}
+
+	if (opts.argErrors.length > 0) {
+		for (const e of opts.argErrors) console.error(`参数错误：${e}`);
+		console.error('用 --help 看用法');
+		return EXIT_ERROR;
 	}
 
 	if (!opts.projectPath) {

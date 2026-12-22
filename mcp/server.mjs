@@ -30,11 +30,13 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'build', 'cli.mjs');
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 
 const FILE = { type: 'string', description: 'Path to a .eprj3 project file, or a board snapshot JSON exported by the EDA extension (menu ⑪ 导出板级快照).' };
 const NET = { type: 'string', description: 'Power net name, e.g. "3V3" or "+3V3".' };
 const CURRENT = { type: 'number', description: 'Total current in amperes, e.g. 0.35. Call copper_physics_budget first if you do not know it.' };
+const SOURCE = { type: 'string', description: 'Explicit source pad, e.g. "U2.5" (regulator output). Omit to auto-pick (now uses regulator output + current budget).' };
+const SINK = { type: 'string', description: 'Explicit sink pad, e.g. "U1.3" (the IC power pin that draws the current). Omit to auto-pick.' };
 
 const TOOLS = [
 	{
@@ -55,12 +57,12 @@ const TOOLS = [
 	{
 		name: 'copper_physics_ir',
 		description: 'Single-layer IR drop: FVM + sparse PCG solve of the copper on the main power layer. Returns maxDropV, dropPercent, resistanceOhm, sources/sinks, grid, solver{iterations,residual,converged}, warnings. Accuracy is ±2–3%: use for relative comparison / worst-spot finding, never claim an exact prediction.',
-		inputSchema: { type: 'object', properties: { file: FILE, net: NET, currentA: CURRENT }, required: ['file', 'net'] },
+		inputSchema: { type: 'object', properties: { file: FILE, net: NET, currentA: CURRENT, source: SOURCE, sink: SINK }, required: ['file', 'net'] },
 	},
 	{
 		name: 'copper_physics_ir_multi',
 		description: 'All-layer (parallel) IR drop: same net on all copper layers joined through vias (vias carry real resistance). Returns maxDropV, resistanceOhm, layerCount, totalNodes, viaCount, layers[], solver, warnings. This is the recommended IR number. Note: it includes via resistance, so it can be larger than the single-layer value.',
-		inputSchema: { type: 'object', properties: { file: FILE, net: NET, currentA: CURRENT }, required: ['file', 'net'] },
+		inputSchema: { type: 'object', properties: { file: FILE, net: NET, currentA: CURRENT, source: SOURCE, sink: SINK }, required: ['file', 'net'] },
 	},
 	{
 		name: 'copper_physics_density',
@@ -89,6 +91,21 @@ function runCli(args) {
 				resolve({ ok: false, error: (err && err.message) || 'CLI failed', stderr: String(stderr ?? '').slice(0, 2000), stdout: out.slice(0, 2000) });
 		});
 	});
+}
+
+function badCurrent(a) {
+	if (a.currentA !== undefined && (typeof a.currentA !== 'number' || !Number.isFinite(a.currentA) || a.currentA <= 0))
+		return { ok: false, error: 'currentA must be a finite positive number (amperes)' };
+	return null;
+}
+
+function padArgs(a) {
+	const out = [];
+	if (typeof a.source === 'string' && a.source.trim())
+		out.push('--source', a.source.trim());
+	if (typeof a.sink === 'string' && a.sink.trim())
+		out.push('--sink', a.sink.trim());
+	return out;
 }
 
 async function callTool(name, args) {
@@ -124,11 +141,11 @@ async function callTool(name, args) {
 		case 'copper_physics_budget':
 			return runCli(['budget', a.file, '-f', 'json', '-q']);
 		case 'copper_physics_ir':
-			return runCli(['ir', a.file, '-n', a.net, '-i', String(a.currentA ?? 0.1), '-f', 'json', '-q']);
+			return badCurrent(a) ?? runCli(['ir', a.file, '-n', a.net, '-i', String(a.currentA ?? 0.1), ...padArgs(a), '-f', 'json', '-q']);
 		case 'copper_physics_ir_multi':
-			return runCli(['ir-multi', a.file, '-n', a.net, '-i', String(a.currentA ?? 0.1), '-f', 'json', '-q']);
+			return badCurrent(a) ?? runCli(['ir-multi', a.file, '-n', a.net, '-i', String(a.currentA ?? 0.1), ...padArgs(a), '-f', 'json', '-q']);
 		case 'copper_physics_density':
-			return runCli(['density', a.file, '-n', a.net, '-i', String(a.currentA ?? 0.1), '-f', 'json', '-q']);
+			return badCurrent(a) ?? runCli(['density', a.file, '-n', a.net, '-i', String(a.currentA ?? 0.1), '-f', 'json', '-q']);
 		case 'copper_physics_info':
 			return runCli(['info', a.file, '-f', 'json', '-q']);
 		default:
